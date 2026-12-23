@@ -166,6 +166,47 @@ static bool StatGetInt(Hash stat, int* outVal) {
 static bool StatSetInt(Hash stat, int val) {
     return Invoke<int>(0xB3271D7AB655B441ULL, stat, val, 1) != 0;
 }
+static HMODULE gSelfModule = nullptr;
+
+static std::string DataPath(const char* fileName) {
+    char path[MAX_PATH] = {};
+    if (gSelfModule && GetModuleFileNameA(gSelfModule, path, MAX_PATH) > 0) {
+        std::string full(path);
+        std::size_t slash = full.find_last_of("\\/");
+        if (slash != std::string::npos) {
+            return full.substr(0, slash + 1) + fileName;
+        }
+    }
+    return std::string(fileName);
+}
+
+static const char* kAccountFile = "kurdrp_account.txt";
+
+static std::string MyAccountId() {
+    static std::string cached;
+    if (!cached.empty()) return cached;
+
+    std::string p = DataPath(kAccountFile);
+    {
+        std::ifstream in(p);
+        std::string line;
+        if (std::getline(in, line) && !line.empty()) {
+            cached = line;
+            return cached;
+        }
+    }
+
+    char buf[64];
+    unsigned long tick = static_cast<unsigned long>(GetTickCount64());
+    unsigned long pid = static_cast<unsigned long>(GetCurrentProcessId());
+    std::snprintf(buf, sizeof(buf), "ACC_%lu_%lu", pid, tick);
+    cached = buf;
+
+    std::ofstream out(p, std::ios::trunc);
+    out << cached << "\n";
+    return cached;
+}
+
 static Hash GetActiveCashStat() {
     int mpSlot = 0;
     if (StatGetInt(Joaat("MPPLY_LAST_MP_CHAR"), &mpSlot) && (mpSlot == 0 || mpSlot == 1)) {
@@ -289,6 +330,7 @@ static const char* kMarketFile = "kurdrp_market.txt";
 static const char* kPayoutsFile = "kurdrp_payouts.txt";
 
 struct OwnedCar {
+    std::string owner;
     int uid;
     int catalogIdx;
     int spawned;
@@ -305,22 +347,31 @@ static int CatalogCount() {
     return static_cast<int>(sizeof(kCatalog) / sizeof(kCatalog[0]));
 }
 
-static std::vector<OwnedCar> LoadOwnedCars() {
+static std::vector<OwnedCar> LoadAllOwnedRecords() {
     std::vector<OwnedCar> out;
-    std::ifstream in(kOwnedFile);
+    std::ifstream in(DataPath(kOwnedFile));
     std::string line;
     int count = CatalogCount();
+    std::string acc = MyAccountId();
     while (std::getline(in, line)) {
         if (line.empty()) continue;
         std::stringstream ss(line);
-        std::string uidStr, idxStr, spStr;
-        if (std::getline(ss, uidStr, '|') &&
-            std::getline(ss, idxStr, '|') &&
-            std::getline(ss, spStr, '|')) {
+        std::string p1, p2, p3, p4;
+        if (std::getline(ss, p1, '|') &&
+            std::getline(ss, p2, '|') &&
+            std::getline(ss, p3, '|')) {
             OwnedCar oc;
-            oc.uid = std::atoi(uidStr.c_str());
-            oc.catalogIdx = std::atoi(idxStr.c_str());
-            oc.spawned = std::atoi(spStr.c_str()) ? 1 : 0;
+            if (std::getline(ss, p4, '|')) {
+                oc.owner = p1;
+                oc.uid = std::atoi(p2.c_str());
+                oc.catalogIdx = std::atoi(p3.c_str());
+                oc.spawned = std::atoi(p4.c_str()) ? 1 : 0;
+            } else {
+                oc.owner = acc;
+                oc.uid = std::atoi(p1.c_str());
+                oc.catalogIdx = std::atoi(p2.c_str());
+                oc.spawned = std::atoi(p3.c_str()) ? 1 : 0;
+            }
             if (oc.uid > 0 && oc.catalogIdx >= 0 && oc.catalogIdx < count) {
                 out.push_back(oc);
             }
@@ -329,30 +380,43 @@ static std::vector<OwnedCar> LoadOwnedCars() {
     return out;
 }
 
-static void SaveOwnedCars(const std::vector<OwnedCar>& list) {
-    std::ofstream out(kOwnedFile, std::ios::trunc);
+static void SaveAllOwnedRecords(const std::vector<OwnedCar>& list) {
+    std::ofstream out(DataPath(kOwnedFile), std::ios::trunc);
     for (const auto& oc : list) {
-        out << oc.uid << "|" << oc.catalogIdx << "|" << (oc.spawned ? 1 : 0) << "\n";
+        out << oc.owner << "|" << oc.uid << "|" << oc.catalogIdx << "|" << (oc.spawned ? 1 : 0) << "\n";
     }
 }
 
+static std::vector<OwnedCar> LoadOwnedCars() {
+    std::string acc = MyAccountId();
+    std::string me = MyPlayerName();
+    std::vector<OwnedCar> all = LoadAllOwnedRecords();
+    std::vector<OwnedCar> mine;
+    for (const auto& oc : all) {
+        if (oc.owner == acc || oc.owner == me) mine.push_back(oc);
+    }
+    return mine;
+}
+
 static int AddOwnedCar(int catalogIdx, int initialSpawned) {
-    std::vector<OwnedCar> list = LoadOwnedCars();
+    std::vector<OwnedCar> list = LoadAllOwnedRecords();
     int nextUid = 1;
     for (const auto& oc : list) {
         if (oc.uid >= nextUid) nextUid = oc.uid + 1;
     }
-    list.push_back({ nextUid, catalogIdx, initialSpawned ? 1 : 0 });
-    SaveOwnedCars(list);
+    list.push_back({ MyAccountId(), nextUid, catalogIdx, initialSpawned ? 1 : 0 });
+    SaveAllOwnedRecords(list);
     return nextUid;
 }
 
 static bool RemoveOwnedCarByUid(int uid) {
-    std::vector<OwnedCar> list = LoadOwnedCars();
+    std::string acc = MyAccountId();
+    std::string me = MyPlayerName();
+    std::vector<OwnedCar> list = LoadAllOwnedRecords();
     for (std::size_t i = 0; i < list.size(); ++i) {
-        if (list[i].uid == uid) {
+        if (list[i].uid == uid && (list[i].owner == acc || list[i].owner == me)) {
             list.erase(list.begin() + static_cast<std::ptrdiff_t>(i));
-            SaveOwnedCars(list);
+            SaveAllOwnedRecords(list);
             return true;
         }
     }
@@ -360,7 +424,7 @@ static bool RemoveOwnedCarByUid(int uid) {
 }
 static std::vector<MarketListing> LoadListings() {
     std::vector<MarketListing> items;
-    std::ifstream in(kMarketFile);
+    std::ifstream in(DataPath(kMarketFile));
     std::string line;
     int count = CatalogCount();
     while (std::getline(in, line)) {
@@ -387,7 +451,7 @@ static std::vector<MarketListing> LoadListings() {
 }
 
 static void SaveListings(const std::vector<MarketListing>& items) {
-    std::ofstream out(kMarketFile, std::ios::trunc);
+    std::ofstream out(DataPath(kMarketFile), std::ios::trunc);
     for (const auto& l : items) {
         out << l.id << "|" << l.seller << "|" << l.catalogIdx << "|" << l.price << "\n";
     }
@@ -395,13 +459,14 @@ static void SaveListings(const std::vector<MarketListing>& items) {
 
 static void QueueSellerPayout(const std::string& seller, int amount) {
     if (amount <= 0) return;
-    std::ofstream out(kPayoutsFile, std::ios::app);
+    std::ofstream out(DataPath(kPayoutsFile), std::ios::app);
     out << seller << "|" << amount << "\n";
 }
 
 static void ClaimMyPayouts() {
+    std::string acc = MyAccountId();
     std::string me = MyPlayerName();
-    std::ifstream in(kPayoutsFile);
+    std::ifstream in(DataPath(kPayoutsFile));
     if (!in.is_open()) return;
     std::vector<std::string> remaining;
     std::string line;
@@ -412,7 +477,7 @@ static void ClaimMyPayouts() {
         if (sep == std::string::npos) continue;
         std::string who = line.substr(0, sep);
         int amt = std::atoi(line.substr(sep + 1).c_str());
-        if (who == me && amt > 0) {
+        if ((who == acc || who == me) && amt > 0) {
             gained += amt;
         } else {
             remaining.push_back(line);
@@ -421,7 +486,7 @@ static void ClaimMyPayouts() {
     in.close();
     if (gained > 0) {
         SetCash(GetCash() + gained);
-        std::ofstream out(kPayoutsFile, std::ios::trunc);
+        std::ofstream out(DataPath(kPayoutsFile), std::ios::trunc);
         for (const auto& r : remaining) out << r << "\n";
         char msg[160];
         std::snprintf(msg, sizeof(msg), "~g~[ONLINE BAZAR] ~w~+$%d hatwa sar cash-akat!", gained);
@@ -719,7 +784,7 @@ static void ScriptMain() {
                         SetCash(cash - c.price);
                         int uid = AddOwnedCar(selected, 0);
                         SetSpawnedVeh(uid, v);
-                        Notify("~g~[GARAGE] ~w~Sayarakat kri w la jadakay darawa spawn bu!");
+                        Notify("~g~[GARAGE] ~w~Sayarakat kri w la account-akat xazn bu!");
                         menuMode = 0;
                     }
                 } else {
@@ -790,6 +855,8 @@ static void ScriptMain() {
         }
         else if (menuMode == 3) {
             DrawRect(0.47f, 0.48f, 0.32f, 0.54f, 12, 14, 20, 228);
+            std::string acc = MyAccountId();
+            std::string me = MyPlayerName();
 
             if (marketStage == 0) {
                 selected %= 2;
@@ -833,39 +900,52 @@ static void ScriptMain() {
                     int end = (std::min)(start + 8, listCount);
                     for (int i = start; i < end; ++i) {
                         const MarketListing& it = listings[i];
+                        bool isMine = (it.seller == acc || it.seller == me);
                         char row[192];
-                        std::snprintf(row, sizeof(row), "%s%s - $%d (%s)",
-                            (i == selected ? "> " : "  "), kCatalog[it.catalogIdx].label, it.price, it.seller.c_str());
-                        DrawText2D(row, 0.325f, y, 0.28f,
-                            i == selected ? 255 : 220,
-                            i == selected ? 225 : 220,
-                            i == selected ? 60 : 220, 255);
+                        if (isMine) {
+                            std::snprintf(row, sizeof(row), "%s%s - $%d [Sayarakay To]",
+                                (i == selected ? "> " : "  "), kCatalog[it.catalogIdx].label, it.price);
+                        } else {
+                            std::snprintf(row, sizeof(row), "%s%s - $%d (%s)",
+                                (i == selected ? "> " : "  "), kCatalog[it.catalogIdx].label, it.price, it.seller.c_str());
+                        }
+                        DrawText2D(row, 0.325f, y, 0.27f,
+                            i == selected ? 255 : (isMine ? 120 : 220),
+                            i == selected ? 225 : (isMine ? 255 : 220),
+                            i == selected ? 60 : (isMine ? 160 : 220), 255);
                         y += 0.036f;
                     }
                     UpdateLivePreview(listings[selected].catalogIdx);
                     DrawCarSpecsPanel(listings[selected].catalogIdx);
                 }
-                DrawText2D("[DOWN] Gorin | [A/ENTER] Krin | [X] Laydan", 0.325f, 0.665f, 0.25f, 205, 205, 205, 255);
+                DrawText2D("[A/ENTER] Krin yan Garanaway Sayarakay To | [X] Laydan", 0.325f, 0.665f, 0.23f, 205, 205, 205, 255);
 
                 if ((padA || KeyTap(VK_RETURN, lastKey)) && listCount > 0) {
-                    MarketListing bought = listings[selected];
-                    int cash = GetCash();
-                    if (cash >= bought.price) {
-                        ClearPreview(previewVeh);
-                        previewIdx = -1;
-                        Vehicle v = SpawnCarAt(kCatalog[bought.catalogIdx].model, kOutsideBuyParking, 70.0f, true, false);
-                        if (v != 0) {
-                            SetCash(cash - bought.price);
-                            QueueSellerPayout(bought.seller, bought.price);
-                            listings.erase(listings.begin() + selected);
-                            SaveListings(listings);
-                            int uid = AddOwnedCar(bought.catalogIdx, 0);
-                            SetSpawnedVeh(uid, v);
-                            Notify("~g~[ONLINE BAZAR] ~w~Sayarakat kri, cash bo froshear nerdira!");
-                            menuMode = 0;
-                        }
+                    MarketListing chosen = listings[selected];
+                    if (chosen.seller == acc || chosen.seller == me) {
+                        listings.erase(listings.begin() + selected);
+                        SaveListings(listings);
+                        AddOwnedCar(chosen.catalogIdx, 0);
+                        Notify("~g~[ONLINE BAZAR] ~w~Pashgaz buitawa, sayarakay to garayawa account-akat!");
                     } else {
-                        Notify("~r~[ONLINE BAZAR] ~w~Paray girfant tawaw niya!");
+                        int cash = GetCash();
+                        if (cash >= chosen.price) {
+                            ClearPreview(previewVeh);
+                            previewIdx = -1;
+                            Vehicle v = SpawnCarAt(kCatalog[chosen.catalogIdx].model, kOutsideBuyParking, 70.0f, true, false);
+                            if (v != 0) {
+                                SetCash(cash - chosen.price);
+                                QueueSellerPayout(chosen.seller, chosen.price);
+                                listings.erase(listings.begin() + selected);
+                                SaveListings(listings);
+                                int uid = AddOwnedCar(chosen.catalogIdx, 0);
+                                SetSpawnedVeh(uid, v);
+                                Notify("~g~[ONLINE BAZAR] ~w~Sayarakat kri, la account-akat xazn bu!");
+                                menuMode = 0;
+                            }
+                        } else {
+                            Notify("~r~[ONLINE BAZAR] ~w~Paray girfant tawaw niya!");
+                        }
                     }
                 }
             } else {
@@ -925,10 +1005,10 @@ static void ScriptMain() {
                     if (RemoveOwnedCarByUid(soldCar.uid)) {
                         std::vector<MarketListing> listings = LoadListings();
                         int nextId = listings.empty() ? 1 : (listings.back().id + 1);
-                        listings.push_back({ nextId, MyPlayerName(), soldCar.catalogIdx, sellPrice });
+                        listings.push_back({ nextId, acc, soldCar.catalogIdx, sellPrice });
                         SaveListings(listings);
                         lastSellUid = -1;
-                        Notify("~g~[ONLINE BAZAR] ~w~Sayarakat yakjar danra bo froshtn!");
+                        Notify("~g~[ONLINE BAZAR] ~w~Sayarakat danra bo froshtn, la account-akat labra!");
                     }
                 }
             }
@@ -938,6 +1018,7 @@ static void ScriptMain() {
 
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
+        gSelfModule = hModule;
         DisableThreadLibraryCalls(hModule);
         scriptRegister(hModule, ScriptMain);
     } else if (reason == DLL_PROCESS_DETACH) {
