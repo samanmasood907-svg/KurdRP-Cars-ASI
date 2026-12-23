@@ -77,6 +77,7 @@ static Hash Joaat(const char* str) {
     hash += (hash << 15);
     return hash;
 }
+
 static Ped PlayerPedId() { return Invoke<Ped>(0xD80958FC74E988A6ULL); }
 static Player PlayerId() { return Invoke<Player>(0x4F8644AF03D0E0D6ULL); }
 static const char* GetPlayerNameStr(Player p) { return Invoke<const char*>(0x6D0DE6A7B5DA71F8ULL, p); }
@@ -84,8 +85,11 @@ static Vec3 GetEntityCoords(Entity e) {
     PaddedVec3 v = Invoke<PaddedVec3>(0x3FEF770D40960D5AULL, e, 1);
     return { v.x, v.y, v.z };
 }
-static Vehicle GetVehiclePedIsIn(Ped ped, int last) { return Invoke<Vehicle>(0x9A9112A0FE9A4713ULL, ped, last); }
-static Hash GetEntityModel(Entity e) { return Invoke<Hash>(0x9F47B058362C84B5ULL, e); }
+static void SetEntityHeading(Entity e, float heading) { Invoke<void>(0x8E2530AA8ADA980EULL, e, heading); }
+static void FreezeEntityPosition(Entity e, int toggle) { Invoke<void>(0x428CA6DBD1094446ULL, e, toggle); }
+static void SetEntityCollision(Entity e, int toggle, int keepPhysics) { Invoke<void>(0x1A9205C1B9EE827FULL, e, toggle, keepPhysics); }
+static void SetEntityAsMissionEntity(Entity e, int p1, int p2) { Invoke<void>(0xAD738C3085FE7E11ULL, e, p1, p2); }
+static void DeleteVehicle(Vehicle* v) { Invoke<void>(0xEA386986E786A54FULL, v); }
 static void SetPedIntoVehicle(Ped ped, Vehicle veh, int seat) { Invoke<void>(0xF75B0D629E1C063DULL, ped, veh, seat); }
 static void RequestModel(Hash model) { Invoke<void>(0x963D27A58DF860ACULL, model); }
 static bool HasModelLoaded(Hash model) { return Invoke<int>(0x98A4EB5D89A0C952ULL, model) != 0; }
@@ -93,6 +97,10 @@ static void SetModelAsNoLongerNeeded(Hash model) { Invoke<void>(0xE532F5D78798DA
 static Vehicle CreateVehicle(Hash model, float x, float y, float z, float heading, int isNetwork, int netMission) {
     return Invoke<Vehicle>(0xAF35D0D2583051B0ULL, model, x, y, z, heading, isNetwork, netMission);
 }
+static float GetModelMaxSpeed(Hash model) { return Invoke<float>(0xF417C2502FFFED43ULL, model); }
+static float GetModelAccel(Hash model) { return Invoke<float>(0x8C044C5C84505B6AULL, model); }
+static float GetModelMaxBraking(Hash model) { return Invoke<float>(0xDC53FD41B4ED944CULL, model); }
+static float GetModelMaxTraction(Hash model) { return Invoke<float>(0x539DE94D44FDFD0DULL, model); }
 static bool ControlJustPressed(int group, int control) {
     return Invoke<int>(0x580417101DDB492FULL, group, control) != 0;
 }
@@ -106,9 +114,16 @@ static void SetBlipName(Blip b, const char* text) {
     Invoke<void>(0xBC38B49BCB83BC9BULL, b);
 }
 static void DrawMarker(int type, float x, float y, float z, float sx, float sy, float sz, int r, int g, int b, int a) {
-    void* nullPtr = nullptr;
-    Invoke<void>(0x28477EC23D892089ULL, type, x, y, z, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-        sx, sy, sz, r, g, b, a, 0, 1, 2, 0, nullPtr, nullPtr, 0);
+    Invoke<void>(0x28477EC23D892089ULL,
+        type, x, y, z,
+        0.0f, 0.0f, 0.0f,
+        0.0f, 0.0f, 0.0f,
+        sx, sy, sz,
+        r, g, b, a,
+        0, 0, 2, 0,
+        static_cast<std::uint64_t>(0),
+        static_cast<std::uint64_t>(0),
+        0);
 }
 static void DrawRect(float x, float y, float w, float h, int r, int g, int b, int a) {
     Invoke<void>(0x3A618A217E5154F0ULL, x, y, w, h, r, g, b, a, 0);
@@ -157,11 +172,9 @@ static void SetCash(int val) {
     StatSetInt(GetActiveCashStat(), val);
 }
 
-static std::string ReadCurrentRole() {
-    std::ifstream in("shadaxu_role.txt");
-    std::string role;
-    if (std::getline(in, role) && !role.empty()) return role;
-    return "Civilian";
+static std::string MyPlayerName() {
+    const char* n = GetPlayerNameStr(PlayerId());
+    return (n && n[0]) ? std::string(n) : std::string("Player");
 }
 struct CarEntry {
     const char* model;
@@ -229,31 +242,34 @@ static const CarEntry kCatalog[] = {
     { "speedo",       "Speedo (Van)",           16000,  11000,  24000 }
 };
 
-struct SpawnSpot {
+struct ParkingSpot {
     Vec3 pos;
     float heading;
-    int catalogIdx;
-    const char* name;
 };
 
-static const SpawnSpot kMapSpawns[] = {
-    { { -33.8f,   -1102.0f, 26.4f  }, 70.0f,  32, "Spawn: PDM Pillbox" },
-    { { 232.0f,   -791.0f,  30.6f  }, 160.0f, 7,  "Spawn: Legion Square" },
-    { { -1178.0f, -891.0f,  13.8f  }, 300.0f, 11, "Spawn: Vespucci Canals" },
-    { { -1646.0f, -1008.0f, 13.0f  }, 50.0f,  28, "Spawn: Del Perro Pier" },
-    { { -710.0f,  -150.0f,  37.4f  }, 120.0f, 21, "Spawn: Rockford Hills" },
-    { { 374.0f,   265.0f,   103.0f }, 340.0f, 34, "Spawn: Vinewood Blvd" },
-    { { 1148.0f,  -315.0f,  69.2f  }, 100.0f, 15, "Spawn: Mirror Park" },
-    { { 845.0f,   -1035.0f, 27.6f  }, 0.0f,   18, "Spawn: La Mesa" },
-    { { -1028.0f, -2732.0f, 20.1f  }, 240.0f, 47, "Spawn: LSIA Airport" },
-    { { 1728.0f,  3315.0f,  41.2f  }, 195.0f, 26, "Spawn: Sandy Shores" },
-    { { 1966.0f,  3748.0f,  32.3f  }, 30.0f,  27, "Spawn: Route 68" },
-    { { -115.0f,  6462.0f,  31.6f  }, 45.0f,  51, "Spawn: Paleto Bay" }
+static const ParkingSpot kParkings[] = {
+    { { -24.5f,   -1089.5f, 26.6f  }, 70.0f  },
+    { { 232.0f,   -791.0f,  30.6f  }, 160.0f },
+    { { -1178.0f, -891.0f,  13.8f  }, 300.0f },
+    { { -1646.0f, -1008.0f, 13.0f  }, 50.0f  },
+    { { -710.0f,  -150.0f,  37.4f  }, 120.0f },
+    { { 374.0f,   265.0f,   103.0f }, 340.0f },
+    { { 1148.0f,  -315.0f,  69.2f  }, 100.0f },
+    { { 845.0f,   -1035.0f, 27.6f  }, 0.0f   },
+    { { -1028.0f, -2732.0f, 20.1f  }, 240.0f },
+    { { 1728.0f,  3315.0f,  41.2f  }, 195.0f },
+    { { 1966.0f,  3748.0f,  32.3f  }, 30.0f  },
+    { { -115.0f,  6462.0f,  31.6f  }, 45.0f  }
 };
 
-static const Vec3 kDealerGarage = { -44.2f, -1097.4f, 26.4f };
-static const Vec3 kOnlineMarket = { -56.8f, -1096.6f, 26.4f };
+static const Vec3 kDealerGarage      = { -44.2f, -1097.4f, 26.4f };
+static const Vec3 kShowroomPreview   = { -47.0f, -1092.0f, 26.4f };
+static const Vec3 kOutsideBuyParking = { -24.5f, -1089.5f, 26.6f };
+static const Vec3 kOnlineMarketGreen = { -49.0f, -1080.5f, 26.7f };
+
+static const char* kOwnedFile   = "kurdrp_owned.txt";
 static const char* kMarketFile  = "kurdrp_market.txt";
+static const char* kPayoutsFile = "kurdrp_payouts.txt";
 
 struct MarketListing {
     int id;
@@ -261,22 +277,31 @@ struct MarketListing {
     int catalogIdx;
     int price;
 };
-static const CarEntry* FindByModelHash(Hash h, int* outIdx) {
-    int count = static_cast<int>(sizeof(kCatalog) / sizeof(kCatalog[0]));
-    for (int i = 0; i < count; ++i) {
-        if (Joaat(kCatalog[i].model) == h) {
-            if (outIdx) *outIdx = i;
-            return &kCatalog[i];
-        }
+static int CatalogCount() {
+    return static_cast<int>(sizeof(kCatalog) / sizeof(kCatalog[0]));
+}
+
+static std::vector<int> LoadOwnedCars() {
+    std::vector<int> out;
+    std::ifstream in(kOwnedFile);
+    int idx = -1;
+    int count = CatalogCount();
+    while (in >> idx) {
+        if (idx >= 0 && idx < count) out.push_back(idx);
     }
-    return nullptr;
+    return out;
+}
+
+static void SaveOwnedCars(const std::vector<int>& list) {
+    std::ofstream out(kOwnedFile, std::ios::trunc);
+    for (int idx : list) out << idx << "\n";
 }
 
 static std::vector<MarketListing> LoadListings() {
     std::vector<MarketListing> items;
     std::ifstream in(kMarketFile);
     std::string line;
-    int count = static_cast<int>(sizeof(kCatalog) / sizeof(kCatalog[0]));
+    int count = CatalogCount();
     while (std::getline(in, line)) {
         if (line.empty()) continue;
         std::stringstream ss(line);
@@ -307,7 +332,51 @@ static void SaveListings(const std::vector<MarketListing>& items) {
     }
 }
 
-static Vehicle SpawnCarAt(const char* modelName, const Vec3& pos, float heading, bool putInside) {
+static void QueueSellerPayout(const std::string& seller, int amount) {
+    if (amount <= 0) return;
+    std::ofstream out(kPayoutsFile, std::ios::app);
+    out << seller << "|" << amount << "\n";
+}
+
+static void ClaimMyPayouts() {
+    std::string me = MyPlayerName();
+    std::ifstream in(kPayoutsFile);
+    if (!in.is_open()) return;
+    std::vector<std::string> remaining;
+    std::string line;
+    int gained = 0;
+    while (std::getline(in, line)) {
+        if (line.empty()) continue;
+        std::size_t sep = line.find('|');
+        if (sep == std::string::npos) continue;
+        std::string who = line.substr(0, sep);
+        int amt = std::atoi(line.substr(sep + 1).c_str());
+        if (who == me && amt > 0) {
+            gained += amt;
+        } else {
+            remaining.push_back(line);
+        }
+    }
+    in.close();
+    if (gained > 0) {
+        SetCash(GetCash() + gained);
+        std::ofstream out(kPayoutsFile, std::ios::trunc);
+        for (const auto& r : remaining) out << r << "\n";
+        char msg[160];
+        std::snprintf(msg, sizeof(msg), "~g~[ONLINE BAZAR] ~w~+$%d hatwa sar cash-akat!", gained);
+        Notify(msg);
+    }
+}
+
+static void ClearPreview(Vehicle& previewVeh) {
+    if (previewVeh != 0) {
+        SetEntityAsMissionEntity(previewVeh, 1, 1);
+        DeleteVehicle(&previewVeh);
+        previewVeh = 0;
+    }
+}
+
+static Vehicle SpawnCarAt(const char* modelName, const Vec3& pos, float heading, bool putInside, bool asPreview) {
     Hash h = Joaat(modelName);
     RequestModel(h);
     ULONGLONG start = GetTickCount64();
@@ -315,12 +384,42 @@ static Vehicle SpawnCarAt(const char* modelName, const Vec3& pos, float heading,
         scriptWait(10);
     }
     if (!HasModelLoaded(h)) return 0;
-    Vehicle v = CreateVehicle(h, pos.x, pos.y, pos.z, heading, 1, 0);
-    if (putInside && v != 0) {
-        SetPedIntoVehicle(PlayerPedId(), v, -1);
+    Vehicle v = CreateVehicle(h, pos.x, pos.y, pos.z, heading, asPreview ? 0 : 1, 0);
+    if (v != 0) {
+        if (asPreview) {
+            FreezeEntityPosition(v, 1);
+            SetEntityCollision(v, 0, 0);
+        } else if (putInside) {
+            SetPedIntoVehicle(PlayerPedId(), v, -1);
+        }
     }
     SetModelAsNoLongerNeeded(h);
     return v;
+}
+
+static void DrawStatBar(const char* title, float ratio, float x, float y) {
+    float r = std::clamp(ratio, 0.0f, 1.0f);
+    DrawText2D(title, x, y - 0.008f, 0.27f, 225, 225, 235, 255);
+    float barX = x + 0.145f;
+    float barW = 0.14f;
+    DrawRect(barX, y + 0.005f, barW, 0.013f, 40, 44, 54, 220);
+    float fillW = barW * r;
+    DrawRect(barX - (barW - fillW) * 0.5f, y + 0.005f, fillW, 0.013f, 60, 210, 255, 240);
+}
+
+static void DrawCarSpecsPanel(int catalogIdx) {
+    Hash h = Joaat(kCatalog[catalogIdx].model);
+    float spd = GetModelMaxSpeed(h) / 55.0f;
+    float acc = GetModelAccel(h) / 0.45f;
+    float brk = GetModelMaxBraking(h) / 1.4f;
+    float trc = GetModelMaxTraction(h) / 3.0f;
+
+    DrawRect(0.76f, 0.48f, 0.25f, 0.25f, 12, 14, 20, 225);
+    DrawText2D(kCatalog[catalogIdx].label, 0.648f, 0.370f, 0.32f, 255, 220, 70, 255);
+    DrawStatBar("Top Speed",    spd, 0.648f, 0.425f);
+    DrawStatBar("Acceleration", acc, 0.648f, 0.468f);
+    DrawStatBar("Braking",      brk, 0.648f, 0.511f);
+    DrawStatBar("Traction",     trc, 0.648f, 0.554f);
 }
 
 static void CreateAllMapBlips() {
@@ -328,20 +427,20 @@ static void CreateAllMapBlips() {
     SetBlipSprite(dealer, 225);
     SetBlipColour(dealer, 2);
     SetBlipAsShortRange(dealer, 0);
-    SetBlipName(dealer, "Garage Krin w Froshtn");
+    SetBlipName(dealer, "Garage Krin");
 
-    Blip market = AddBlipForCoord(kOnlineMarket.x, kOnlineMarket.y, kOnlineMarket.z);
+    Blip market = AddBlipForCoord(kOnlineMarketGreen.x, kOnlineMarketGreen.y, kOnlineMarketGreen.z);
     SetBlipSprite(market, 523);
-    SetBlipColour(market, 5);
+    SetBlipColour(market, 2);
     SetBlipAsShortRange(market, 0);
     SetBlipName(market, "Bazary Online (Min/Max)");
 
-    for (const auto& s : kMapSpawns) {
+    for (const auto& s : kParkings) {
         Blip b = AddBlipForCoord(s.pos.x, s.pos.y, s.pos.z);
-        SetBlipSprite(b, 326);
+        SetBlipSprite(b, 357);
         SetBlipColour(b, 3);
         SetBlipAsShortRange(b, 0);
-        SetBlipName(b, s.name);
+        SetBlipName(b, "P");
     }
 }
 
@@ -356,63 +455,81 @@ static bool KeyTap(int vk, ULONGLONG& lastTap) {
 static void ScriptMain() {
     CreateAllMapBlips();
 
-    const int kCatalogCount = static_cast<int>(sizeof(kCatalog) / sizeof(kCatalog[0]));
-    const int kSpawnCount = static_cast<int>(sizeof(kMapSpawns) / sizeof(kMapSpawns[0]));
-    std::vector<bool> spawnedSpots(kSpawnCount, false);
+    const int kCatalogCount = CatalogCount();
+    const int kParkingCount = static_cast<int>(sizeof(kParkings) / sizeof(kParkings[0]));
 
     int menuMode = 0;
     int selected = 0;
-    int sellPrice = kCatalog[0].price;
+    int activeParking = 0;
+    int sellPrice = 0;
+    int previewIdx = -1;
+    Vehicle previewVeh = 0;
+    float previewHeading = 70.0f;
     ULONGLONG lastKey = 0;
+    ULONGLONG lastPayoutCheck = 0;
 
     while (true) {
         scriptWait(0);
 
+        ULONGLONG now = GetTickCount64();
+        if (now - lastPayoutCheck > 2000) {
+            lastPayoutCheck = now;
+            ClaimMyPayouts();
+        }
+
         Ped ped = PlayerPedId();
         Vec3 pPos = GetEntityCoords(ped);
 
-        for (int i = 0; i < kSpawnCount; ++i) {
-            float d = Dist(pPos, kMapSpawns[i].pos);
-            if (!spawnedSpots[i] && d < 180.0f) {
-                const CarEntry& c = kCatalog[kMapSpawns[i].catalogIdx];
-                SpawnCarAt(c.model, kMapSpawns[i].pos, kMapSpawns[i].heading, false);
-                spawnedSpots[i] = true;
-            } else if (spawnedSpots[i] && d > 260.0f) {
-                spawnedSpots[i] = false;
-            }
+        if (Dist(pPos, kDealerGarage) < 120.0f) {
+            DrawMarker(25, kDealerGarage.x, kDealerGarage.y, kDealerGarage.z - 0.90f, 3.0f, 3.0f, 1.0f, 0, 220, 90, 210);
+        }
+        if (Dist(pPos, kOnlineMarketGreen) < 120.0f) {
+            DrawMarker(25, kOnlineMarketGreen.x, kOnlineMarketGreen.y, kOnlineMarketGreen.z - 0.90f, 3.4f, 3.4f, 1.0f, 0, 255, 80, 230);
+            DrawMarker(1,  kOnlineMarketGreen.x, kOnlineMarketGreen.y, kOnlineMarketGreen.z - 0.95f, 2.8f, 2.8f, 1.4f, 0, 230, 80, 140);
         }
 
-        DrawMarker(1, kDealerGarage.x, kDealerGarage.y, kDealerGarage.z - 1.0f, 2.2f, 2.2f, 1.0f, 0, 200, 90, 160);
-        DrawMarker(1, kOnlineMarket.x, kOnlineMarket.y, kOnlineMarket.z - 1.0f, 2.2f, 2.2f, 1.0f, 240, 190, 0, 160);
+        int nearParking = -1;
+        for (int i = 0; i < kParkingCount; ++i) {
+            float d = Dist(pPos, kParkings[i].pos);
+            if (d < 120.0f) {
+                DrawMarker(25, kParkings[i].pos.x, kParkings[i].pos.y, kParkings[i].pos.z - 0.90f, 3.0f, 3.0f, 1.0f, 50, 160, 255, 210);
+            }
+            if (d < 3.2f) nearParking = i;
+        }
 
-        float dDealer = Dist(pPos, kDealerGarage);
-        float dMarket = Dist(pPos, kOnlineMarket);
         bool padA = ControlJustPressed(2, 201);
         bool padX = ControlJustPressed(2, 203);
 
         if (menuMode == 0) {
-            if (dDealer < 3.0f) {
-                DrawText2D("~g~[A / E]~w~ Garage Krin w Froshtn | ~r~[X]~w~ Laydan", 0.32f, 0.85f, 0.40f, 255, 255, 255, 255);
+            if (Dist(pPos, kDealerGarage) < 3.2f) {
+                DrawText2D("~g~[A / E]~w~ Garage Krini Sayara (FiveM View)", 0.33f, 0.86f, 0.38f, 255, 255, 255, 255);
                 if (padA || KeyTap('E', lastKey)) {
                     menuMode = 1;
                     selected = 0;
+                    previewIdx = -1;
                 }
-            } else if (dMarket < 3.0f) {
-                DrawText2D("~y~[A / E]~w~ Bazary Online (Min/Max) | ~r~[X]~w~ Laydan", 0.32f, 0.85f, 0.40f, 255, 255, 255, 255);
+            } else if (Dist(pPos, kOnlineMarketGreen) < 3.4f) {
+                DrawText2D("~g~[A / E]~w~ Bazary Online (Krin / Froshtn Min-Max)", 0.32f, 0.86f, 0.38f, 255, 255, 255, 255);
                 if (padA || KeyTap('E', lastKey)) {
+                    menuMode = 3;
+                    selected = 0;
+                    std::vector<int> owned = LoadOwnedCars();
+                    sellPrice = owned.empty() ? 0 : kCatalog[owned[0]].price;
+                }
+            } else if (nearParking != -1) {
+                DrawText2D("~b~[A / E]~w~ Parking (Sayarakani Xot)", 0.35f, 0.86f, 0.38f, 255, 255, 255, 255);
+                if (padA || KeyTap('E', lastKey)) {
+                    activeParking = nearParking;
                     menuMode = 2;
                     selected = 0;
-                    Vehicle cur = GetVehiclePedIsIn(ped, 0);
-                    int cIdx = 0;
-                    if (cur && FindByModelHash(GetEntityModel(cur), &cIdx)) {
-                        sellPrice = kCatalog[cIdx].price;
-                    }
                 }
             }
             continue;
         }
 
         if (padX || KeyTap(VK_BACK, lastKey) || KeyTap(VK_ESCAPE, lastKey)) {
+            ClearPreview(previewVeh);
+            previewIdx = -1;
             menuMode = 0;
             continue;
         }
@@ -421,53 +538,102 @@ static void ScriptMain() {
             if (ControlJustPressed(2, 188) || KeyTap(VK_UP, lastKey))   selected = (selected - 1 + kCatalogCount) % kCatalogCount;
             if (ControlJustPressed(2, 187) || KeyTap(VK_DOWN, lastKey)) selected = (selected + 1) % kCatalogCount;
 
-            DrawRect(0.18f, 0.42f, 0.30f, 0.54f, 15, 15, 20, 220);
-            std::string roleTitle = "GARAGE (" + ReadCurrentRole() + ")";
-            DrawText2D(roleTitle.c_str(), 0.045f, 0.168f, 0.36f, 80, 255, 120, 255);
+            if (previewIdx != selected) {
+                ClearPreview(previewVeh);
+                previewIdx = selected;
+                previewVeh = SpawnCarAt(kCatalog[selected].model, kShowroomPreview, previewHeading, false, true);
+            }
+            if (previewVeh != 0) {
+                previewHeading += 0.45f;
+                if (previewHeading >= 360.0f) previewHeading -= 360.0f;
+                SetEntityHeading(previewVeh, previewHeading);
+            }
+
+            DrawRect(0.47f, 0.48f, 0.28f, 0.54f, 12, 14, 20, 228);
+            DrawText2D("GARAGE SAYARA (KRIN)", 0.345f, 0.225f, 0.36f, 80, 255, 130, 255);
 
             int start = (selected / 10) * 10;
             int end = (std::min)(start + 10, kCatalogCount);
-            float y = 0.220f;
+            float y = 0.275f;
             for (int i = start; i < end; ++i) {
                 char row[160];
                 std::snprintf(row, sizeof(row), "%s%s - $%d",
                     (i == selected ? "> " : "  "), kCatalog[i].label, kCatalog[i].price);
-                DrawText2D(row, 0.045f, y, 0.32f,
+                DrawText2D(row, 0.345f, y, 0.30f,
                     i == selected ? 255 : 220,
-                    i == selected ? 220 : 220,
+                    i == selected ? 225 : 220,
                     i == selected ? 60 : 220, 255);
                 y += 0.036f;
             }
 
-            char bounds[160];
-            std::snprintf(bounds, sizeof(bounds), "Min: $%d | Max: $%d | Cash: $%d",
-                kCatalog[selected].minPrice, kCatalog[selected].maxPrice, GetCash());
-            DrawText2D(bounds, 0.045f, 0.595f, 0.29f, 160, 220, 255, 255);
-            DrawText2D("[A/ENTER] Krin | [S] Froshtn | [X] Laydan", 0.045f, 0.630f, 0.28f, 200, 200, 200, 255);
+            char cashInfo[160];
+            std::snprintf(cashInfo, sizeof(cashInfo), "Cash: $%d | Min: $%d | Max: $%d",
+                GetCash(), kCatalog[selected].minPrice, kCatalog[selected].maxPrice);
+            DrawText2D(cashInfo, 0.345f, 0.650f, 0.27f, 150, 225, 255, 255);
+            DrawText2D("[A / ENTER] Krin | [X] Laydan", 0.345f, 0.682f, 0.27f, 205, 205, 205, 255);
+
+            DrawCarSpecsPanel(selected);
 
             if (padA || KeyTap(VK_RETURN, lastKey)) {
                 int cash = GetCash();
                 const CarEntry& c = kCatalog[selected];
                 if (cash >= c.price) {
+                    ClearPreview(previewVeh);
+                    previewIdx = -1;
                     SetCash(cash - c.price);
-                    SpawnCarAt(c.model, { -38.0f, -1105.0f, 26.4f }, 70.0f, true);
-                    Notify("~g~[GARAGE] ~w~Sayarakat ba sarkawtwy kri!");
+                    std::vector<int> owned = LoadOwnedCars();
+                    owned.push_back(selected);
+                    SaveOwnedCars(owned);
+                    SpawnCarAt(c.model, kOutsideBuyParking, 70.0f, true, false);
+                    Notify("~g~[GARAGE] ~w~Sayarakat kri w la parkingaka spawn bu!");
                     menuMode = 0;
                 } else {
                     Notify("~r~[GARAGE] ~w~Paray girfant tawaw niya!");
                 }
-            } else if (KeyTap('S', lastKey)) {
-                Vehicle cur = GetVehiclePedIsIn(ped, 0);
-                int idx = -1;
-                if (cur && FindByModelHash(GetEntityModel(cur), &idx)) {
-                    SetCash(GetCash() + kCatalog[idx].minPrice);
-                    Notify("~g~[GARAGE] ~w~Sayarakat ba nrxi Min frosht!");
-                } else {
-                    Notify("~r~[GARAGE] ~w~Sareta bcho naw sayarayak!");
-                }
             }
         } else if (menuMode == 2) {
+            std::vector<int> owned = LoadOwnedCars();
+            int ownCount = static_cast<int>(owned.size());
+            if (ownCount > 0) {
+                selected %= ownCount;
+                if (ControlJustPressed(2, 188) || KeyTap(VK_UP, lastKey))   selected = (selected - 1 + ownCount) % ownCount;
+                if (ControlJustPressed(2, 187) || KeyTap(VK_DOWN, lastKey)) selected = (selected + 1) % ownCount;
+            } else {
+                selected = 0;
+            }
+
+            DrawRect(0.47f, 0.48f, 0.28f, 0.48f, 12, 14, 20, 228);
+            DrawText2D("PARKING (SAYARAKANI XOT)", 0.345f, 0.255f, 0.35f, 90, 190, 255, 255);
+
+            float y = 0.305f;
+            if (ownCount == 0) {
+                DrawText2D("Hich sayarayakt nakriwa.", 0.345f, y, 0.31f, 210, 210, 210, 255);
+            } else {
+                int start = (selected / 8) * 8;
+                int end = (std::min)(start + 8, ownCount);
+                for (int i = start; i < end; ++i) {
+                    const CarEntry& c = kCatalog[owned[i]];
+                    char row[160];
+                    std::snprintf(row, sizeof(row), "%s%s", (i == selected ? "> " : "  "), c.label);
+                    DrawText2D(row, 0.345f, y, 0.31f,
+                        i == selected ? 255 : 220,
+                        i == selected ? 225 : 220,
+                        i == selected ? 60 : 220, 255);
+                    y += 0.036f;
+                }
+                DrawCarSpecsPanel(owned[selected]);
+            }
+            DrawText2D("[A / ENTER] Spawn | [X] Laydan", 0.345f, 0.655f, 0.27f, 205, 205, 205, 255);
+
+            if ((padA || KeyTap(VK_RETURN, lastKey)) && ownCount > 0) {
+                const ParkingSpot& sp = kParkings[activeParking];
+                SpawnCarAt(kCatalog[owned[selected]].model, sp.pos, sp.heading, true, false);
+                Notify("~b~[PARKING] ~w~Sayarakat spawn kra!");
+                menuMode = 0;
+            }
+        } else if (menuMode == 3) {
             std::vector<MarketListing> listings = LoadListings();
+            std::vector<int> owned = LoadOwnedCars();
             int listCount = static_cast<int>(listings.size());
             if (listCount > 0) {
                 selected %= listCount;
@@ -477,79 +643,80 @@ static void ScriptMain() {
                 selected = 0;
             }
 
-            Vehicle cur = GetVehiclePedIsIn(ped, 0);
-            int myIdx = -1;
-            const CarEntry* myCar = cur ? FindByModelHash(GetEntityModel(cur), &myIdx) : nullptr;
-            if (myCar) {
-                sellPrice = std::clamp(sellPrice, myCar->minPrice, myCar->maxPrice);
-                int step = (std::max)(500, (myCar->maxPrice - myCar->minPrice) / 20);
-                if (ControlJustPressed(2, 189) || KeyTap(VK_LEFT, lastKey))  sellPrice = (std::max)(myCar->minPrice, sellPrice - step);
-                if (ControlJustPressed(2, 190) || KeyTap(VK_RIGHT, lastKey)) sellPrice = (std::min)(myCar->maxPrice, sellPrice + step);
+            const CarEntry* firstOwned = owned.empty() ? nullptr : &kCatalog[owned[0]];
+            if (firstOwned) {
+                sellPrice = std::clamp(sellPrice, firstOwned->minPrice, firstOwned->maxPrice);
+                int step = (std::max)(500, (firstOwned->maxPrice - firstOwned->minPrice) / 20);
+                if (ControlJustPressed(2, 189) || KeyTap(VK_LEFT, lastKey))  sellPrice = (std::max)(firstOwned->minPrice, sellPrice - step);
+                if (ControlJustPressed(2, 190) || KeyTap(VK_RIGHT, lastKey)) sellPrice = (std::min)(firstOwned->maxPrice, sellPrice + step);
             }
 
-            DrawRect(0.20f, 0.42f, 0.34f, 0.54f, 15, 15, 20, 220);
-            DrawText2D("BAZARY ONLINE (KRIN / FROSHTN)", 0.045f, 0.168f, 0.36f, 255, 215, 40, 255);
+            DrawRect(0.47f, 0.48f, 0.32f, 0.54f, 12, 14, 20, 228);
+            DrawText2D("ONLINE BAZAR (MIN / MAX)", 0.325f, 0.225f, 0.36f, 80, 255, 110, 255);
 
-            float y = 0.220f;
+            float y = 0.275f;
             if (listCount == 0) {
-                DrawText2D("Hich sayarayak bo froshtn dananrawa.", 0.045f, y, 0.32f, 200, 200, 200, 255);
+                DrawText2D("Hich sayarayak bo froshtn niya.", 0.325f, y, 0.31f, 210, 210, 210, 255);
             } else {
                 int start = (selected / 8) * 8;
                 int end = (std::min)(start + 8, listCount);
                 for (int i = start; i < end; ++i) {
-                    const MarketListing& item = listings[i];
-                    const CarEntry& c = kCatalog[item.catalogIdx];
+                    const MarketListing& it = listings[i];
                     char row[192];
                     std::snprintf(row, sizeof(row), "%s%s - $%d (%s)",
-                        (i == selected ? "> " : "  "), c.label, item.price, item.seller.c_str());
-                    DrawText2D(row, 0.045f, y, 0.30f,
-                        i == selected ? 255 : 220,
-                        i == selected ? 225 : 220,
-                        i == selected ? 60 : 220, 255);
-                    y += 0.036f;
-                }
-            }
-
-            if (myCar) {
-                char info[192];
-                std::snprintf(info, sizeof(info), "Danani sayarakat: $%d (Min $%d - Max $%d)",
-                    sellPrice, myCar->minPrice, myCar->maxPrice);
-                DrawText2D(info, 0.045f, 0.585f, 0.28f, 120, 255, 160, 255);
-                DrawText2D("[LEFT/RIGHT] Nrx | [F] Danan bo Froshtn", 0.045f, 0.620f, 0.28f, 200, 200, 200, 255);
-            }
-            DrawText2D("[A/ENTER] Krin | [X] Laydan", 0.045f, 0.650f, 0.28f, 200, 200, 200, 255);
-
-            if (KeyTap('F', lastKey) && myCar) {
-                int nextId = listings.empty() ? 1 : (listings.back().id + 1);
-                const char* pName = GetPlayerNameStr(PlayerId());
-                listings.push_back({ nextId, pName ? pName : "Player", myIdx, sellPrice });
-                SaveListings(listings);
-                Notify("~g~[BAZAR] ~w~Sayarakat ba nrxi Min/Max danra bo froshtn!");
-            } else if ((padA || KeyTap(VK_RETURN, lastKey)) && listCount > 0) {
-                MarketListing bought = listings[selected];
-                int cash = GetCash();
-                if (cash >= bought.price) {
-                    const CarEntry& c = kCatalog[bought.catalogIdx];
-                    SetCash(cash - bought.price);
-                    listings.erase(listings.begin() + selected);
-                    SaveListings(listings);
-                    SpawnCarAt(c.model, { -62.0f, -1104.0f, 26.4f }, 70.0f, true);
-                    Notify("~g~[BAZAR] ~w~Sayarakay playere online ba sarkawtwy kri!");
-                    menuMode = 0;
-                } else {
-                    Notify("~r~[BAZAR] ~w~Paray girfant tawaw niya!");
-                }
-            }
-        }
-    }
+                        (i == selected ? "> " : "  "), kCatalog[it.catalogIdx].label, it.price, it.seller.c_str());
+                    DrawText2D(row, 0.325f, y, 0.29f,
+i == selected ? 255 : 220,
+i == selected ? 225 : 220,
+i == selected ? 60 : 220, 255);
+y += 0.036f;
 }
-
+DrawCarSpecsPanel(listings[selected].catalogIdx);
+}
+if (firstOwned) {
+char sellInfo[192];
+std::snprintf(sellInfo, sizeof(sellInfo), "Froshtn (%s): $%d [Min $%d - Max $%d]",
+firstOwned->label, sellPrice, firstOwned->minPrice, firstOwned->maxPrice);
+DrawText2D(sellInfo, 0.325f, 0.625f, 0.26f, 120, 255, 160, 255);
+DrawText2D("[LEFT/RIGHT] Nrx | [F] Danan bo Froshtn", 0.325f, 0.655f, 0.26f, 205, 205, 205, 255);
+}
+DrawText2D("[A / ENTER] Krin | [X] Laydan", 0.325f, 0.685f, 0.26f, 205, 205, 205, 255);
+if (KeyTap('F', lastKey) && firstOwned) {
+int carIdx = owned[0];
+owned.erase(owned.begin());
+SaveOwnedCars(owned);
+int nextId = listings.empty() ? 1 : (listings.back().id + 1);
+listings.push_back({ nextId, MyPlayerName(), carIdx, sellPrice });
+SaveListings(listings);
+sellPrice = owned.empty() ? 0 : kCatalog[owned[0]].price;
+Notify("~g~[ONLINE BAZAR] ~w~Sayarakat ba nrxi Min/Max danra bo froshtn!");
+} else if ((padA || KeyTap(VK_RETURN, lastKey)) && listCount > 0) {
+MarketListing bought = listings[selected];
+int cash = GetCash();
+if (cash >= bought.price) {
+SetCash(cash - bought.price);
+QueueSellerPayout(bought.seller, bought.price);
+listings.erase(listings.begin() + selected);
+SaveListings(listings);
+std::vector myCars = LoadOwnedCars();
+myCars.push_back(bought.catalogIdx);
+SaveOwnedCars(myCars);
+SpawnCarAt(kCatalog[bought.catalogIdx].model, kOutsideBuyParking, 70.0f, true, false);
+Notify("~g~[ONLINE BAZAR] ~w~Sayarakat kri, cash bo froshear nerdira!");
+menuMode = 0;
+} else {
+Notify("~r~[ONLINE BAZAR] ~w~Paray girfant tawaw niya!");
+}
+}
+}
+}
+}
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID) {
-    if (reason == DLL_PROCESS_ATTACH) {
-        DisableThreadLibraryCalls(hModule);
-        scriptRegister(hModule, ScriptMain);
-    } else if (reason == DLL_PROCESS_DETACH) {
-        scriptUnregister(hModule);
-    }
-    return TRUE;
+if (reason == DLL_PROCESS_ATTACH) {
+DisableThreadLibraryCalls(hModule);
+scriptRegister(hModule, ScriptMain);
+} else if (reason == DLL_PROCESS_DETACH) {
+scriptUnregister(hModule);
+}
+return TRUE;
 }
