@@ -392,13 +392,16 @@ static void ClearPreview(Vehicle& previewVeh) {
 static Vehicle SpawnCarAt(const char* modelName, const Vec3& pos, float heading, bool putInside, bool asPreview) {
     Hash h = Joaat(modelName);
     RequestModel(h);
-    ULONGLONG start = GetTickCount64();
-    while (!HasModelLoaded(h) && (GetTickCount64() - start < 4500)) {
-        scriptWait(10);
-    }
     if (!HasModelLoaded(h)) {
-        Notify("~r~[CAR] ~w~Model load nabu, dubara bka!");
-        return 0;
+        if (asPreview) return 0;
+        ULONGLONG start = GetTickCount64();
+        while (!HasModelLoaded(h) && (GetTickCount64() - start < 4500)) {
+            scriptWait(10);
+        }
+        if (!HasModelLoaded(h)) {
+            Notify("~r~[CAR] ~w~Model load nabu, dubara bka!");
+            return 0;
+        }
     }
     Vehicle v = CreateVehicle(h, pos.x, pos.y, pos.z + 0.5f, heading, 0, 0);
     if (v != 0) {
@@ -572,9 +575,11 @@ static void ScriptMain() {
             if (catIdx < 0 || catIdx >= kCatalogCount) return;
             Vec3 fwd = GetEntityForwardVector(ped);
             Vec3 spot = { pPos.x + fwd.x * 4.2f, pPos.y + fwd.y * 4.2f, pPos.z };
-            if (previewIdx != catIdx || previewVeh == 0) {
+            if (previewIdx != catIdx) {
                 ClearPreview(previewVeh);
                 previewIdx = catIdx;
+            }
+            if (previewVeh == 0) {
                 previewVeh = SpawnCarAt(kCatalog[catIdx].model, spot, previewHeading, false, true);
             }
             if (previewVeh != 0) {
