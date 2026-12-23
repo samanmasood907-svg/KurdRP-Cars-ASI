@@ -139,6 +139,11 @@ static void RequestStreamedTextureDict(const char* dict, int p1) {
 static bool HasStreamedTextureDictLoaded(const char* dict) {
     return Invoke<int>(0x0145F696AAAAD2E4ULL, dict) != 0;
 }
+static bool HasTextureInDict(const char* dict, const char* name) {
+    if (!HasStreamedTextureDictLoaded(dict)) return false;
+    PaddedVec3 res = Invoke<PaddedVec3>(0x35736EE65BD00C11ULL, dict, name);
+    return res.x > 1.0f;
+}
 static void DrawSprite(const char* dict, const char* name, float x, float y, float w, float h, float heading, int r, int g, int b, int a) {
     Invoke<void>(0xE7FFAE5EBF23D890ULL, dict, name, x, y, w, h, heading, r, g, b, a, 0);
 }
@@ -262,7 +267,7 @@ struct ParkingSpot {
 };
 
 static const ParkingSpot kParkings[] = {
-    { { -24.5f,   -1089.5f, 26.6f  }, 70.0f  },
+    { { -42.5f,   -1077.5f, 26.8f  }, 70.0f  },
     { { 232.0f,   -791.0f,  30.6f  }, 160.0f },
     { { -1178.0f, -891.0f,  13.8f  }, 300.0f },
     { { -1646.0f, -1008.0f, 13.0f  }, 50.0f  },
@@ -276,13 +281,20 @@ static const ParkingSpot kParkings[] = {
     { { -115.0f,  6462.0f,  31.6f  }, 45.0f  }
 };
 
+// Open street parking right next to the green circle (never on the roof)
 static const Vec3 kDealerGarage      = { -44.2f, -1097.4f, 26.4f };
-static const Vec3 kOutsideBuyParking = { -24.5f, -1089.5f, 26.6f };
+static const Vec3 kOutsideBuyParking = { -42.5f, -1077.5f, 26.8f };
 static const Vec3 kOnlineMarketGreen = { -49.0f, -1080.5f, 26.7f };
 
-static const char* kOwnedFile   = "kurdrp_owned.txt";
+static const char* kOwnedFile   = "kurdrp_owned_v2.txt";
 static const char* kMarketFile  = "kurdrp_market.txt";
 static const char* kPayoutsFile = "kurdrp_payouts.txt";
+
+struct OwnedCar {
+    int uid;
+    int catalogIdx;
+    int spawned; // 0 = parked inside garage, 1 = already spawned once
+};
 
 struct MarketListing {
     int id;
@@ -294,20 +306,80 @@ static int CatalogCount() {
     return static_cast<int>(sizeof(kCatalog) / sizeof(kCatalog[0]));
 }
 
-static std::vector<int> LoadOwnedCars() {
-    std::vector<int> out;
+static std::vector<OwnedCar> LoadOwnedCars() {
+    std::vector<OwnedCar> out;
     std::ifstream in(kOwnedFile);
-    int idx = -1;
+    std::string line;
     int count = CatalogCount();
-    while (in >> idx) {
-        if (idx >= 0 && idx < count) out.push_back(idx);
+    while (std::getline(in, line)) {
+        if (line.empty()) continue;
+        std::stringstream ss(line);
+        std::string uidStr, idxStr, spStr;
+        if (std::getline(ss, uidStr, '|') &&
+            std::getline(ss, idxStr, '|') &&
+            std::getline(ss, spStr, '|')) {
+            OwnedCar oc;
+            oc.uid = std::atoi(uidStr.c_str());
+            oc.catalogIdx = std::atoi(idxStr.c_str());
+            oc.spawned = std::atoi(spStr.c_str()) ? 1 : 0;
+            if (oc.uid > 0 && oc.catalogIdx >= 0 && oc.catalogIdx < count) {
+                out.push_back(oc);
+            }
+        }
     }
     return out;
 }
 
-static void SaveOwnedCars(const std::vector<int>& list) {
+static void SaveOwnedCars(const std::vector<OwnedCar>& list) {
     std::ofstream out(kOwnedFile, std::ios::trunc);
-    for (int idx : list) out << idx << "\n";
+    for (const auto& oc : list) {
+        out << oc.uid << "|" << oc.catalogIdx << "|" << (oc.spawned ? 1 : 0) << "\n";
+    }
+}
+
+static int AddOwnedCar(int catalogIdx, int initialSpawned) {
+    std::vector<OwnedCar> list = LoadOwnedCars();
+    int nextUid = 1;
+    for (const auto& oc : list) {
+        if (oc.uid >= nextUid) nextUid = oc.uid + 1;
+    }
+    list.push_back({ nextUid, catalogIdx, initialSpawned ? 1 : 0 });
+    SaveOwnedCars(list);
+    return nextUid;
+}
+
+static bool RemoveOwnedCarByUid(int uid) {
+    std::vector<OwnedCar> list = LoadOwnedCars();
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        if (list[i].uid == uid) {
+            list.erase(list.begin() + static_cast<std::ptrdiff_t>(i));
+            SaveOwnedCars(list);
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool MarkOwnedCarSpawned(int uid) {
+    std::vector<OwnedCar> list = LoadOwnedCars();
+    for (auto& oc : list) {
+        if (oc.uid == uid) {
+            if (oc.spawned) return false;
+            oc.spawned = 1;
+            SaveOwnedCars(list);
+            return true;
+        }
+    }
+    return false;
+}
+
+static std::vector<OwnedCar> GetParkedOwnedCars() {
+    std::vector<OwnedCar> all = LoadOwnedCars();
+    std::vector<OwnedCar> parked;
+    for (const auto& oc : all) {
+        if (!oc.spawned) parked.push_back(oc);
+    }
+    return parked;
 }
 
 static std::vector<MarketListing> LoadListings() {
@@ -403,7 +475,7 @@ static Vehicle SpawnCarAt(const char* modelName, const Vec3& pos, float heading,
             return 0;
         }
     }
-    Vehicle v = CreateVehicle(h, pos.x, pos.y, pos.z + 0.5f, heading, 0, 0);
+    Vehicle v = CreateVehicle(h, pos.x, pos.y, pos.z, heading, 0, 0);
     if (v != 0) {
         SetEntityAsMissionEntity(v, 1, 1);
         SetVehicleOnGroundProperly(v);
@@ -430,13 +502,18 @@ static void DrawStatBar(const char* title, float ratio, float x, float y) {
 
 static void DrawCarSpecsPanel(int catalogIdx) {
     const CarEntry& c = kCatalog[catalogIdx];
-    const char* primaryDict = (c.price >= 75000) ? "lgm_default" : "sssa_default";
+    const char* firstDict  = (c.price >= 75000) ? "lgm_default" : "sssa_default";
+    const char* secondDict = (c.price >= 75000) ? "sssa_default" : "lgm_default";
     RequestStreamedTextureDict("lgm_default", 0);
     RequestStreamedTextureDict("sssa_default", 0);
 
     DrawRect(0.76f, 0.255f, 0.25f, 0.185f, 12, 14, 20, 235);
-    if (HasStreamedTextureDictLoaded(primaryDict)) {
-        DrawSprite(primaryDict, c.model, 0.76f, 0.255f, 0.235f, 0.165f, 0.0f, 255, 255, 255, 255);
+    if (HasTextureInDict(firstDict, c.model)) {
+        DrawSprite(firstDict, c.model, 0.76f, 0.255f, 0.235f, 0.165f, 0.0f, 255, 255, 255, 255);
+    } else if (HasTextureInDict(secondDict, c.model)) {
+        DrawSprite(secondDict, c.model, 0.76f, 0.255f, 0.235f, 0.165f, 0.0f, 255, 255, 255, 255);
+    } else if (HasStreamedTextureDictLoaded(firstDict)) {
+        DrawSprite(firstDict, c.model, 0.76f, 0.255f, 0.235f, 0.165f, 0.0f, 255, 255, 255, 255);
     } else {
         DrawText2D("Loading image...", 0.705f, 0.245f, 0.28f, 190, 195, 210, 255);
     }
@@ -493,10 +570,13 @@ static void ScriptMain() {
     const int kCatalogCount = CatalogCount();
     const int kParkingCount = static_cast<int>(sizeof(kParkings) / sizeof(kParkings[0]));
 
+    // 0 = closed, 1 = dealer buy, 2 = parking (spawn once per owned car), 3 = online bazar (buy/sell tabs)
     int menuMode = 0;
+    int marketTab = 0; // 0 = KRIN, 1 = FROSHTN (choose any parked owned car)
     int selected = 0;
     int activeParking = 0;
     int sellPrice = 0;
+    int lastSellUid = -1;
     int previewIdx = -1;
     Vehicle previewVeh = 0;
     float previewHeading = 70.0f;
@@ -532,8 +612,12 @@ static void ScriptMain() {
             if (d < 3.2f) nearParking = i;
         }
 
-        bool padA = ControlJustPressed(2, 201);
-        bool padX = ControlJustPressed(2, 203);
+        bool padA    = ControlJustPressed(2, 201);
+        bool padX    = ControlJustPressed(2, 203);
+        bool moveUp  = ControlJustPressed(2, 188) || KeyTap(VK_UP, lastKey) || KeyTap('W', lastKey);
+        bool moveDn  = ControlJustPressed(2, 187) || KeyTap(VK_DOWN, lastKey) || KeyTap('S', lastKey);
+        bool moveLt  = ControlJustPressed(2, 189) || KeyTap(VK_LEFT, lastKey);
+        bool moveRt  = ControlJustPressed(2, 190) || KeyTap(VK_RIGHT, lastKey);
 
         if (menuMode == 0) {
             if (Dist(pPos, kDealerGarage) < 3.2f) {
@@ -547,10 +631,10 @@ static void ScriptMain() {
                 DrawText2D("~g~[A / E]~w~ Bazary Online (Krin / Froshtn Min-Max)", 0.32f, 0.86f, 0.38f, 255, 255, 255, 255);
                 if (padA || KeyTap('E', lastKey)) {
                     menuMode = 3;
+                    marketTab = 0;
                     selected = 0;
+                    lastSellUid = -1;
                     previewIdx = -1;
-                    std::vector<int> owned = LoadOwnedCars();
-                    sellPrice = owned.empty() ? 0 : kCatalog[owned[0]].price;
                 }
             } else if (nearParking != -1) {
                 DrawText2D("~b~[A / E]~w~ Parking (Sayarakani Xot)", 0.35f, 0.86f, 0.38f, 255, 255, 255, 255);
@@ -590,8 +674,8 @@ static void ScriptMain() {
         };
 
         if (menuMode == 1) {
-            if (ControlJustPressed(2, 188) || KeyTap(VK_UP, lastKey))   selected = (selected - 1 + kCatalogCount) % kCatalogCount;
-            if (ControlJustPressed(2, 187) || KeyTap(VK_DOWN, lastKey)) selected = (selected + 1) % kCatalogCount;
+            if (moveUp) selected = (selected - 1 + kCatalogCount) % kCatalogCount;
+            if (moveDn) selected = (selected + 1) % kCatalogCount;
 
             UpdateLivePreview(selected);
 
@@ -628,10 +712,9 @@ static void ScriptMain() {
                     previewIdx = -1;
                     if (SpawnCarAt(c.model, kOutsideBuyParking, 70.0f, true, false) != 0) {
                         SetCash(cash - c.price);
-                        std::vector<int> owned = LoadOwnedCars();
-                        owned.push_back(selected);
-                        SaveOwnedCars(owned);
-                        Notify("~g~[GARAGE] ~w~Sayarakat kri w la parkingaka spawn bu!");
+                        // Saved as parked=0 so it can be spawned once in parking or sold once in market
+                        AddOwnedCar(selected, 0);
+                        Notify("~g~[GARAGE] ~w~Sayarakat kri w la jadakay darawa spawn bu!");
                         menuMode = 0;
                     }
                 } else {
@@ -639,135 +722,179 @@ static void ScriptMain() {
                 }
             }
         } else if (menuMode == 2) {
-            std::vector<int> owned = LoadOwnedCars();
-            int ownCount = static_cast<int>(owned.size());
+            std::vector<OwnedCar> parked = GetParkedOwnedCars();
+            int ownCount = static_cast<int>(parked.size());
             if (ownCount > 0) {
                 selected %= ownCount;
-                if (ControlJustPressed(2, 188) || KeyTap(VK_UP, lastKey))   selected = (selected - 1 + ownCount) % ownCount;
-                if (ControlJustPressed(2, 187) || KeyTap(VK_DOWN, lastKey)) selected = (selected + 1) % ownCount;
+                if (moveUp) selected = (selected - 1 + ownCount) % ownCount;
+                if (moveDn) selected = (selected + 1) % ownCount;
             } else {
                 selected = 0;
             }
 
             DrawRect(0.47f, 0.48f, 0.28f, 0.48f, 12, 14, 20, 228);
-            DrawText2D("PARKING (SAYARAKANI XOT)", 0.345f, 0.255f, 0.35f, 90, 190, 255, 255);
+            DrawText2D("PARKING (1x SPAWN)", 0.345f, 0.255f, 0.35f, 90, 190, 255, 255);
 
             float y = 0.305f;
             if (ownCount == 0) {
-                DrawText2D("Hich sayarayakt nakriwa.", 0.345f, y, 0.31f, 210, 210, 210, 255);
+                DrawText2D("Hich sayarayaki amada niya.", 0.345f, y, 0.30f, 210, 210, 210, 255);
             } else {
                 int start = (selected / 8) * 8;
                 int end = (std::min)(start + 8, ownCount);
                 for (int i = start; i < end; ++i) {
-                    const CarEntry& c = kCatalog[owned[i]];
+                    const CarEntry& c = kCatalog[parked[i].catalogIdx];
                     char row[160];
-                    std::snprintf(row, sizeof(row), "%s%s", (i == selected ? "> " : "  "), c.label);
-                    DrawText2D(row, 0.345f, y, 0.31f,
+                    std::snprintf(row, sizeof(row), "%s#%d %s",
+                        (i == selected ? "> " : "  "), parked[i].uid, c.label);
+                    DrawText2D(row, 0.345f, y, 0.30f,
                         i == selected ? 255 : 220,
                         i == selected ? 225 : 220,
                         i == selected ? 60 : 220, 255);
                     y += 0.036f;
                 }
-                UpdateLivePreview(owned[selected]);
-                DrawCarSpecsPanel(owned[selected]);
+                UpdateLivePreview(parked[selected].catalogIdx);
+                DrawCarSpecsPanel(parked[selected].catalogIdx);
             }
-            DrawText2D("[A / ENTER] Spawn | [X] Laydan", 0.345f, 0.655f, 0.27f, 205, 205, 205, 255);
+            DrawText2D("[DOWN] Gorin | [A/E] Spawn | [X] Laydan", 0.345f, 0.655f, 0.25f, 205, 205, 205, 255);
 
-            if ((padA || KeyTap(VK_RETURN, lastKey)) && ownCount > 0) {
+            if ((padA || KeyTap(VK_RETURN, lastKey) || KeyTap('E', lastKey)) && ownCount > 0) {
+                OwnedCar chosen = parked[selected];
                 ClearPreview(previewVeh);
                 previewIdx = -1;
                 const ParkingSpot& sp = kParkings[activeParking];
-                if (SpawnCarAt(kCatalog[owned[selected]].model, sp.pos, sp.heading, true, false) != 0) {
-                    Notify("~b~[PARKING] ~w~Sayarakat spawn kra!");
+                if (SpawnCarAt(kCatalog[chosen.catalogIdx].model, sp.pos, sp.heading, true, false) != 0) {
+                    MarkOwnedCarSpawned(chosen.uid);
+                    Notify("~b~[PARKING] ~w~Sayarakat yakjar spawn kra!");
                     menuMode = 0;
                 }
             }
         }
         else if (menuMode == 3) {
-            std::vector<MarketListing> listings = LoadListings();
-            std::vector<int> owned = LoadOwnedCars();
-            int listCount = static_cast<int>(listings.size());
-            if (listCount > 0) {
-                selected %= listCount;
-                if (ControlJustPressed(2, 188) || KeyTap(VK_UP, lastKey))   selected = (selected - 1 + listCount) % listCount;
-                if (ControlJustPressed(2, 187) || KeyTap(VK_DOWN, lastKey)) selected = (selected + 1) % listCount;
-            } else {
+            if (KeyTap(VK_TAB, lastKey) || KeyTap('Q', lastKey)) {
+                marketTab = 1 - marketTab;
                 selected = 0;
-            }
-
-            const CarEntry* firstOwned = owned.empty() ? nullptr : &kCatalog[owned[0]];
-            if (firstOwned) {
-                sellPrice = std::clamp(sellPrice, firstOwned->minPrice, firstOwned->maxPrice);
-                int step = (std::max)(500, (firstOwned->maxPrice - firstOwned->minPrice) / 20);
-                if (ControlJustPressed(2, 189) || KeyTap(VK_LEFT, lastKey))  sellPrice = (std::max)(firstOwned->minPrice, sellPrice - step);
-                if (ControlJustPressed(2, 190) || KeyTap(VK_RIGHT, lastKey)) sellPrice = (std::min)(firstOwned->maxPrice, sellPrice + step);
+                lastSellUid = -1;
             }
 
             DrawRect(0.47f, 0.48f, 0.32f, 0.54f, 12, 14, 20, 228);
-            DrawText2D("ONLINE BAZAR (MIN / MAX)", 0.325f, 0.225f, 0.36f, 80, 255, 110, 255);
+            DrawText2D(
+                marketTab == 0 ? "ONLINE BAZAR - [KRIN]  (TAB -> FROSHTN)" : "ONLINE BAZAR - [FROSHTN]  (TAB -> KRIN)",
+                0.322f, 0.225f, 0.30f, 80, 255, 110, 255);
 
-            float y = 0.275f;
-            if (listCount == 0) {
-                DrawText2D("Hich sayarayak bo froshtn niya.", 0.325f, y, 0.31f, 210, 210, 210, 255);
-                if (firstOwned) {
-                    UpdateLivePreview(owned[0]);
-                    DrawCarSpecsPanel(owned[0]);
+            if (marketTab == 0) {
+                std::vector<MarketListing> listings = LoadListings();
+                int listCount = static_cast<int>(listings.size());
+                if (listCount > 0) {
+                    selected %= listCount;
+                    if (moveUp) selected = (selected - 1 + listCount) % listCount;
+                    if (moveDn) selected = (selected + 1) % listCount;
+                } else {
+                    selected = 0;
+                }
+
+                float y = 0.275f;
+                if (listCount == 0) {
+                    DrawText2D("Hich sayarayak bo froshtn niya.", 0.325f, y, 0.30f, 210, 210, 210, 255);
+                } else {
+                    int start = (selected / 8) * 8;
+                    int end = (std::min)(start + 8, listCount);
+                    for (int i = start; i < end; ++i) {
+                        const MarketListing& it = listings[i];
+                        char row[192];
+                        std::snprintf(row, sizeof(row), "%s%s - $%d (%s)",
+                            (i == selected ? "> " : "  "), kCatalog[it.catalogIdx].label, it.price, it.seller.c_str());
+                        DrawText2D(row, 0.325f, y, 0.28f,
+                            i == selected ? 255 : 220,
+                            i == selected ? 225 : 220,
+                            i == selected ? 60 : 220, 255);
+                        y += 0.036f;
+                    }
+                    UpdateLivePreview(listings[selected].catalogIdx);
+                    DrawCarSpecsPanel(listings[selected].catalogIdx);
+                }
+                DrawText2D("[DOWN] Gorin | [A/ENTER] Krin", 0.325f, 0.640f, 0.26f, 205, 205, 205, 255);
+                DrawText2D("[TAB / Q] Bcho bo Froshtn | [X] Laydan", 0.325f, 0.675f, 0.26f, 130, 255, 160, 255);
+
+                if ((padA || KeyTap(VK_RETURN, lastKey)) && listCount > 0) {
+                    MarketListing bought = listings[selected];
+                    int cash = GetCash();
+                    if (cash >= bought.price) {
+                        ClearPreview(previewVeh);
+                        previewIdx = -1;
+                        if (SpawnCarAt(kCatalog[bought.catalogIdx].model, kOutsideBuyParking, 70.0f, true, false) != 0) {
+                            SetCash(cash - bought.price);
+                            QueueSellerPayout(bought.seller, bought.price);
+                            listings.erase(listings.begin() + selected);
+                            SaveListings(listings);
+                            AddOwnedCar(bought.catalogIdx, 0);
+                            Notify("~g~[ONLINE BAZAR] ~w~Sayarakat kri, cash bo froshear nerdira!");
+                            menuMode = 0;
+                        }
+                    } else {
+                        Notify("~r~[ONLINE BAZAR] ~w~Paray girfant tawaw niya!");
+                    }
                 }
             } else {
-                int start = (selected / 8) * 8;
-                int end = (std::min)(start + 8, listCount);
-                for (int i = start; i < end; ++i) {
-                    const MarketListing& it = listings[i];
-                    char row[192];
-                    std::snprintf(row, sizeof(row), "%s%s - $%d (%s)",
-                        (i == selected ? "> " : "  "), kCatalog[it.catalogIdx].label, it.price, it.seller.c_str());
-                    DrawText2D(row, 0.325f, y, 0.29f,
-                        i == selected ? 255 : 220,
-                        i == selected ? 225 : 220,
-                        i == selected ? 60 : 220, 255);
-                    y += 0.036f;
-                }
-                UpdateLivePreview(listings[selected].catalogIdx);
-                DrawCarSpecsPanel(listings[selected].catalogIdx);
-            }
-
-            if (firstOwned) {
-                char sellInfo[192];
-                std::snprintf(sellInfo, sizeof(sellInfo), "Froshtn (%s): $%d [Min $%d - Max $%d]",
-                    firstOwned->label, sellPrice, firstOwned->minPrice, firstOwned->maxPrice);
-                DrawText2D(sellInfo, 0.325f, 0.625f, 0.26f, 120, 255, 160, 255);
-                DrawText2D("[LEFT/RIGHT] Nrx | [F] Danan bo Froshtn", 0.325f, 0.655f, 0.26f, 205, 205, 205, 255);
-            }
-            DrawText2D("[A / ENTER] Krin | [X] Laydan", 0.325f, 0.685f, 0.26f, 205, 205, 205, 255);
-
-            if (KeyTap('F', lastKey) && firstOwned) {
-                int carIdx = owned[0];
-                owned.erase(owned.begin());
-                SaveOwnedCars(owned);
-                int nextId = listings.empty() ? 1 : (listings.back().id + 1);
-                listings.push_back({ nextId, MyPlayerName(), carIdx, sellPrice });
-                SaveListings(listings);
-                sellPrice = owned.empty() ? 0 : kCatalog[owned[0]].price;
-                Notify("~g~[ONLINE BAZAR] ~w~Sayarakat ba nrxi Min/Max danra bo froshtn!");
-            } else if ((padA || KeyTap(VK_RETURN, lastKey)) && listCount > 0) {
-                MarketListing bought = listings[selected];
-                int cash = GetCash();
-                if (cash >= bought.price) {
-                    ClearPreview(previewVeh);
-                    previewIdx = -1;
-                    if (SpawnCarAt(kCatalog[bought.catalogIdx].model, kOutsideBuyParking, 70.0f, true, false) != 0) {
-                        SetCash(cash - bought.price);
-                        QueueSellerPayout(bought.seller, bought.price);
-                        listings.erase(listings.begin() + selected);
-                        SaveListings(listings);
-                        std::vector<int> myCars = LoadOwnedCars();
-                        myCars.push_back(bought.catalogIdx);
-                        SaveOwnedCars(myCars);
-                        Notify("~g~[ONLINE BAZAR] ~w~Sayarakat kri, cash bo froshear nerdira!");
-                        menuMode = 0;
-                    }
+                std::vector<OwnedCar> parked = GetParkedOwnedCars();
+                int ownCount = static_cast<int>(parked.size());
+                if (ownCount > 0) {
+                    selected %= ownCount;
+                    if (moveUp) selected = (selected - 1 + ownCount) % ownCount;
+                    if (moveDn) selected = (selected + 1) % ownCount;
                 } else {
-                    Notify("~r~[ONLINE BAZAR] ~w~Paray girfant tawaw niya!");
+                    selected = 0;
+                }
+
+                float y = 0.275f;
+                if (ownCount == 0) {
+                    DrawText2D("Hich sayarayakt niya bo froshtn.", 0.325f, y, 0.30f, 210, 210, 210, 255);
+                } else {
+                    int start = (selected / 8) * 8;
+                    int end = (std::min)(start + 8, ownCount);
+                    for (int i = start; i < end; ++i) {
+                        const CarEntry& c = kCatalog[parked[i].catalogIdx];
+                        char row[192];
+                        std::snprintf(row, sizeof(row), "%s#%d %s",
+                            (i == selected ? "> " : "  "), parked[i].uid, c.label);
+                        DrawText2D(row, 0.325f, y, 0.29f,
+                            i == selected ? 255 : 220,
+                            i == selected ? 225 : 220,
+                            i == selected ? 60 : 220, 255);
+                        y += 0.036f;
+                    }
+
+                    const OwnedCar& selCar = parked[selected];
+                    const CarEntry& ce = kCatalog[selCar.catalogIdx];
+                    if (lastSellUid != selCar.uid) {
+                        lastSellUid = selCar.uid;
+                        sellPrice = ce.price;
+                    }
+                    sellPrice = std::clamp(sellPrice, ce.minPrice, ce.maxPrice);
+                    int step = (std::max)(500, (ce.maxPrice - ce.minPrice) / 20);
+                    if (moveLt) sellPrice = (std::max)(ce.minPrice, sellPrice - step);
+                    if (moveRt) sellPrice = (std::min)(ce.maxPrice, sellPrice + step);
+
+                    UpdateLivePreview(selCar.catalogIdx);
+                    DrawCarSpecsPanel(selCar.catalogIdx);
+
+                    char sellInfo[192];
+                    std::snprintf(sellInfo, sizeof(sellInfo), "Nrx: $%d [Min $%d - Max $%d]",
+                        sellPrice, ce.minPrice, ce.maxPrice);
+                    DrawText2D(sellInfo, 0.325f, 0.615f, 0.27f, 120, 255, 160, 255);
+                }
+                DrawText2D("[DOWN] Sayara | [LEFT/RIGHT] Nrx", 0.325f, 0.648f, 0.26f, 205, 205, 205, 255);
+                DrawText2D("[F / A] Froshtn (1x) | [TAB] Krin | [X] Laydan", 0.325f, 0.678f, 0.25f, 205, 205, 205, 255);
+
+                if ((KeyTap('F', lastKey) || padA) && ownCount > 0) {
+                    OwnedCar soldCar = parked[selected];
+                    if (RemoveOwnedCarByUid(soldCar.uid)) {
+                        std::vector<MarketListing> listings = LoadListings();
+                        int nextId = listings.empty() ? 1 : (listings.back().id + 1);
+                        listings.push_back({ nextId, MyPlayerName(), soldCar.catalogIdx, sellPrice });
+                        SaveListings(listings);
+                        lastSellUid = -1;
+                        Notify("~g~[ONLINE BAZAR] ~w~Sayarakat yakjar danra bo froshtn!");
+                    }
                 }
             }
         }
