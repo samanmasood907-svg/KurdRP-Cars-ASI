@@ -81,8 +81,6 @@ static Hash Joaat(const char* str) {
 static Ped PlayerPedId() { return Invoke<Ped>(0xD80958FC74E988A6ULL); }
 static Player PlayerId() { return Invoke<Player>(0x4F8644AF03D0E0D6ULL); }
 static const char* GetPlayerNameStr(Player p) { return Invoke<const char*>(0x6D0DE6A7B5DA71F8ULL, p); }
-static bool DoesEntityExist(Entity e) { return e != 0 && Invoke<int>(0x7239B21A38F536BAULL, e) != 0; }
-static bool IsPedInAnyVehicle(Ped p) { return Invoke<int>(0x997ABD671D25CA0BULL, p, 0) != 0; }
 static Vec3 GetEntityCoords(Entity e) {
     PaddedVec3 v = Invoke<PaddedVec3>(0x3FEF770D40960D5AULL, e, 1);
     return { v.x, v.y, v.z };
@@ -608,7 +606,7 @@ static void ScriptMain() {
 
         bool padA = ControlJustPressed(2, 201);
         bool padX = ControlJustPressed(2, 203);
-        bool gasRT = ControlJustPressed(0, 71) || ControlJustPressed(2, 71) || KeyTap('W', lastKey);
+        bool gasRT = ControlJustPressed(0, 71) || ControlJustPressed(2, 71);
         bool moveUp = ControlJustPressed(2, 188) || KeyTap(VK_UP, lastKey) || KeyTap('W', lastKey);
         bool moveDn = ControlJustPressed(2, 187) || KeyTap(VK_DOWN, lastKey) || KeyTap('S', lastKey);
         bool moveLt = ControlJustPressed(2, 189) || KeyTap(VK_LEFT, lastKey);
@@ -623,24 +621,19 @@ static void ScriptMain() {
                     previewIdx = -1;
                 }
             } else if (Dist(pPos, kOnlineMarketGreen) < 3.4f) {
-                if (IsPedInAnyVehicle(ped)) {
-                    DrawText2D("~g~[RT / GAS / A]~w~ Bazary Online - Froshtn", 0.32f, 0.86f, 0.38f, 255, 255, 255, 255);
-                    if (gasRT || padA || KeyTap('E', lastKey)) {
-                        menuMode = 3;
-                        marketStage = 2;
-                        selected = 0;
-                        lastSellUid = -1;
-                        previewIdx = -1;
-                    }
-                } else {
-                    DrawText2D("~g~[A / E]~w~ Bazary Online (Krin / Froshtn Min-Max)", 0.32f, 0.86f, 0.38f, 255, 255, 255, 255);
-                    if (padA || KeyTap('E', lastKey)) {
-                        menuMode = 3;
-                        marketStage = 0;
-                        selected = 0;
-                        lastSellUid = -1;
-                        previewIdx = -1;
-                    }
+                DrawText2D("~g~[A / E]~w~ Krin/Froshtn | ~g~[RT / GAS]~w~ Froshtn", 0.28f, 0.86f, 0.36f, 255, 255, 255, 255);
+                if (gasRT) {
+                    menuMode = 3;
+                    marketStage = 2;
+                    selected = 0;
+                    lastSellUid = -1;
+                    previewIdx = -1;
+                } else if (padA || KeyTap('E', lastKey)) {
+                    menuMode = 3;
+                    marketStage = 0;
+                    selected = 0;
+                    lastSellUid = -1;
+                    previewIdx = -1;
                 }
             } else if (nearParking != -1) {
                 DrawText2D("~b~[A / E]~w~ Parking (Sayarakani Xot)", 0.35f, 0.86f, 0.38f, 255, 255, 255, 255);
@@ -653,7 +646,6 @@ static void ScriptMain() {
             }
             continue;
         }
-
         if (padX || KeyTap(VK_BACK, lastKey) || KeyTap(VK_ESCAPE, lastKey)) {
             ClearPreview(previewVeh);
             previewIdx = -1;
@@ -734,14 +726,17 @@ static void ScriptMain() {
                     Notify("~r~[GARAGE] ~w~Paray girfant tawaw niya!");
                 }
             }
-        }
-        else if (menuMode == 2) {
+        } else if (menuMode == 2) {
             std::vector<OwnedCar> all = LoadOwnedCars();
             std::vector<OwnedCar> parked;
             for (const auto& oc : all) {
                 Vehicle v = GetSpawnedVeh(oc.uid);
-                if (v != 0 && DoesEntityExist(v) && Dist(pPos, GetEntityCoords(v)) < 80.0f) {
-                    continue;
+                if (v != 0) {
+                    Vec3 vp = GetEntityCoords(v);
+                    bool valid = (vp.x != 0.0f || vp.y != 0.0f || vp.z != 0.0f);
+                    if (valid && Dist(pPos, vp) < 80.0f) {
+                        continue;
+                    }
                 }
                 parked.push_back(oc);
             }
@@ -792,7 +787,8 @@ static void ScriptMain() {
                     menuMode = 0;
                 }
             }
-        } else if (menuMode == 3) {
+        }
+        else if (menuMode == 3) {
             DrawRect(0.47f, 0.48f, 0.32f, 0.54f, 12, 14, 20, 228);
 
             if (marketStage == 0) {
@@ -928,23 +924,24 @@ static void ScriptMain() {
                     OwnedCar soldCar = parked[selected];
                     if (RemoveOwnedCarByUid(soldCar.uid)) {
                         std::vector<MarketListing> listings = LoadListings();
-int nextId = listings.empty() ? 1 : (listings.back().id + 1);
-listings.push_back({ nextId, MyPlayerName(), soldCar.catalogIdx, sellPrice });
-SaveListings(listings);
-lastSellUid = -1;
-Notify("~g~[ONLINE BAZAR] ~w~Sayarakat yakjar danra bo froshtn!");
+                        int nextId = listings.empty() ? 1 : (listings.back().id + 1);
+                        listings.push_back({ nextId, MyPlayerName(), soldCar.catalogIdx, sellPrice });
+                        SaveListings(listings);
+                        lastSellUid = -1;
+                        Notify("~g~[ONLINE BAZAR] ~w~Sayarakat yakjar danra bo froshtn!");
+                    }
+                }
+            }
+        }
+    }
 }
-}
-}
-}
-}
-}
+
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID) {
-if (reason == DLL_PROCESS_ATTACH) {
-DisableThreadLibraryCalls(hModule);
-scriptRegister(hModule, ScriptMain);
-} else if (reason == DLL_PROCESS_DETACH) {
-scriptUnregister(hModule);
-}
-return TRUE;
+    if (reason == DLL_PROCESS_ATTACH) {
+        DisableThreadLibraryCalls(hModule);
+        scriptRegister(hModule, ScriptMain);
+    } else if (reason == DLL_PROCESS_DETACH) {
+        scriptUnregister(hModule);
+    }
+    return TRUE;
 }
