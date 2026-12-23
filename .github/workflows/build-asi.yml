@@ -1,0 +1,42 @@
+name: Build ASI
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Generate ScriptHookV import library
+        shell: cmd
+        run: |
+          echo LIBRARY ScriptHookV.dll > ScriptHookV.def
+          echo EXPORTS >> ScriptHookV.def
+          echo   scriptRegister >> ScriptHookV.def
+          echo   scriptUnregister >> ScriptHookV.def
+          echo   scriptWait >> ScriptHookV.def
+          echo   nativeInit >> ScriptHookV.def
+          echo   nativePush64 >> ScriptHookV.def
+          echo   nativeCall >> ScriptHookV.def
+          lib /def:ScriptHookV.def /out:ScriptHookV.lib /machine:x64
+
+      - name: Compile kurdrp_cars.asi
+        shell: cmd
+        run: |
+          cl /nologo /std:c++17 /O2 /EHsc /LD kurdrp_cars.cpp ScriptHookV.lib user32.lib /link /OUT:kurdrp_cars.asi
+
+      - name: Upload ASI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kurdrp_cars-asi
+          path: kurdrp_cars.asi
