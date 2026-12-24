@@ -10,6 +10,7 @@
 #include <fstream>
 #include <sstream>
 #include <algorithm>
+#include <type_traits>
 
 using Void    = void;
 using Any     = uint64_t;
@@ -35,12 +36,12 @@ struct Vec3 {
 };
 
 extern "C" {
-    void      scriptRegister(HMODULE module, void(*LP_SCRIPT_MAIN)());
-    void      scriptUnregister(HMODULE module);
-    void      scriptWait(DWORD time);
-    void      nativeInit(UINT64 hash);
-    void      nativePush64(UINT64 val);
-    PUINT64   nativeCall();
+    void    scriptRegister(HMODULE module, void(*LP_SCRIPT_MAIN)());
+    void    scriptUnregister(HMODULE module);
+    void    scriptWait(DWORD time);
+    void    nativeInit(UINT64 hash);
+    void    nativePush64(UINT64 val);
+    PUINT64 nativeCall();
 }
 
 template <typename T>
@@ -62,156 +63,64 @@ static inline R CallNative(UINT64 hash, Args... args) {
         return out;
     }
 }
+
 namespace N {
-    static inline Ped PlayerPedId() {
-        return CallNative<Ped>(0xD80958FC74E988A6ULL);
-    }
-    static inline Player PlayerId() {
-        return CallNative<Player>(0x4F8644AF03D0E0D6ULL);
-    }
-    static inline const char* GetPlayerName(Player p) {
-        return CallNative<const char*>(0x6D0DE6A7B5DA71F8ULL, p);
-    }
-    static inline Hash GetHashKey(const char* str) {
-        return CallNative<Hash>(0xD24D37CC275948CCULL, str);
-    }
-    static inline ScrVec3 GetEntityCoords(Entity e, BOOL32 alive) {
-        return CallNative<ScrVec3>(0x3FEF770D40960D5AULL, e, alive);
-    }
-    static inline Hash GetEntityModel(Entity e) {
-        return CallNative<Hash>(0x9F47B058362C84B5ULL, e);
-    }
-    static inline BOOL32 DoesEntityExist(Entity e) {
-        return CallNative<BOOL32>(0x7239B21A38F536BAULL, e);
-    }
-    static inline void SetEntityAsMissionEntity(Entity e, BOOL32 p1, BOOL32 p2) {
-        CallNative<void>(0xAD738C3085FE7E11ULL, e, p1, p2);
-    }
-    static inline void SetEntityHeading(Entity e, float h) {
-        CallNative<void>(0x8E2530AA8ADA980EULL, e, h);
-    }
-    static inline void FreezeEntityPosition(Entity e, BOOL32 toggle) {
-        CallNative<void>(0x428CA6DBD1094446ULL, e, toggle);
-    }
-    static inline void SetEntityInvincible(Entity e, BOOL32 toggle) {
-        CallNative<void>(0x3882114BDE571AD4ULL, e, toggle);
-    }
-    static inline BOOL32 IsModelInCdimage(Hash model) {
-        return CallNative<BOOL32>(0x35B9E0803292B641ULL, model);
-    }
-    static inline BOOL32 IsModelAVehicle(Hash model) {
-        return CallNative<BOOL32>(0x19AAC8F07BFEC53EULL, model);
-    }
-    static inline void RequestModel(Hash model) {
-        CallNative<void>(0x963D27A58DF860ACULL, model);
-    }
-    static inline BOOL32 HasModelLoaded(Hash model) {
-        return CallNative<BOOL32>(0x98A4EB5D89A0C952ULL, model);
-    }
-    static inline void SetModelAsNoLongerNeeded(Hash model) {
-        CallNative<void>(0xE532F5D78798DAABULL, model);
-    }
+    static inline Ped PlayerPedId() { return CallNative<Ped>(0xD80958FC74E988A6ULL); }
+    static inline Player PlayerId() { return CallNative<Player>(0x4F8644AF03D0E0D6ULL); }
+    static inline const char* GetPlayerName(Player p) { return CallNative<const char*>(0x6D0DE6A7B5DA71F8ULL, p); }
+    static inline Hash GetHashKey(const char* str) { return CallNative<Hash>(0xD24D37CC275948CCULL, str); }
+    static inline ScrVec3 GetEntityCoords(Entity e, BOOL32 alive) { return CallNative<ScrVec3>(0x3FEF770D40960D5AULL, e, alive); }
+    static inline Hash GetEntityModel(Entity e) { return CallNative<Hash>(0x9F47B058362C84B5ULL, e); }
+    static inline BOOL32 DoesEntityExist(Entity e) { return CallNative<BOOL32>(0x7239B21A38F536BAULL, e); }
+    static inline void SetEntityAsMissionEntity(Entity e, BOOL32 p1, BOOL32 p2) { CallNative<void>(0xAD738C3085FE7E11ULL, e, p1, p2); }
+    static inline void SetEntityHeading(Entity e, float h) { CallNative<void>(0x8E2530AA8ADA980EULL, e, h); }
+    static inline void FreezeEntityPosition(Entity e, BOOL32 toggle) { CallNative<void>(0x428CA6DBD1094446ULL, e, toggle); }
+    static inline void SetEntityInvincible(Entity e, BOOL32 toggle) { CallNative<void>(0x3882114BDE571AD4ULL, e, toggle); }
+    static inline BOOL32 IsModelInCdimage(Hash model) { return CallNative<BOOL32>(0x35B9E0803292B641ULL, model); }
+    static inline BOOL32 IsModelAVehicle(Hash model) { return CallNative<BOOL32>(0x19AAC8F07BFEC53EULL, model); }
+    static inline void RequestModel(Hash model) { CallNative<void>(0x963D27A58DF860ACULL, model); }
+    static inline BOOL32 HasModelLoaded(Hash model) { return CallNative<BOOL32>(0x98A4EB5D89A0C952ULL, model); }
+    static inline void SetModelAsNoLongerNeeded(Hash model) { CallNative<void>(0xE532F5D78798DAABULL, model); }
     static inline Vehicle CreateVehicle(Hash model, float x, float y, float z, float h, BOOL32 isNet, BOOL32 netMission) {
         return CallNative<Vehicle>(0xAF35D0D2583051B0ULL, model, x, y, z, h, isNet, netMission, 0);
     }
-    static inline void DeleteVehicle(Vehicle* v) {
-        CallNative<void>(0xEA386986E786A54FULL, v);
-    }
-    static inline void SetVehicleOnGroundProperly(Vehicle v) {
-        CallNative<BOOL32>(0x49733E92263139D1ULL, v, 5.0f);
-    }
-    static inline void SetVehicleColours(Vehicle v, int c1, int c2) {
-        CallNative<void>(0x4F1D4BE3A7F24601ULL, v, c1, c2);
-    }
-    static inline void SetVehicleDoorsLocked(Vehicle v, int status) {
-        CallNative<void>(0xB664292EAECF7FA6ULL, v, status);
-    }
+    static inline void DeleteVehicle(Vehicle* v) { CallNative<void>(0xEA386986E786A54FULL, v); }
+    static inline void SetVehicleOnGroundProperly(Vehicle v) { CallNative<BOOL32>(0x49733E92263139D1ULL, v, 5.0f); }
+    static inline void SetVehicleColours(Vehicle v, int c1, int c2) { CallNative<void>(0x4F1D4BE3A7F24601ULL, v, c1, c2); }
+    static inline void SetVehicleDoorsLocked(Vehicle v, int status) { CallNative<void>(0xB664292EAECF7FA6ULL, v, status); }
     static inline void SetVehicleEngineOn(Vehicle v, BOOL32 val, BOOL32 instantly, BOOL32 disableAuto) {
         CallNative<void>(0x2497C4717C8B881EULL, v, val, instantly, disableAuto);
     }
-    static inline void SetPedIntoVehicle(Ped ped, Vehicle v, int seat) {
-        CallNative<void>(0xF75B0D629E1C063DULL, ped, v, seat);
-    }
-    static inline float GetModelMaxSpeed(Hash model) {
-        return CallNative<float>(0xF417C2502FFFED43ULL, model);
-    }
-    static inline float GetModelAcceleration(Hash model) {
-        return CallNative<float>(0x8C044C5C84505B6AULL, model);
-    }
-    static inline float GetModelMaxBraking(Hash model) {
-        return CallNative<float>(0xDC53FD41B4ED944CULL, model);
-    }
-    static inline float GetModelMaxTraction(Hash model) {
-        return CallNative<float>(0x539DE94D44FDFD0DULL, model);
-    }
-    static inline int GetModelSeats(Hash model) {
-        return CallNative<int>(0x2AD93716F184EDA4ULL, model);
-    }
-    static inline void DrawMarker(int type, float x, float y, float z,
-                                  float sx, float sy, float sz,
-                                  int r, int g, int b, int a) {
-        CallNative<void>(0x28477EC23D892089ULL,
-                         type, x, y, z,
-                         0.0f, 0.0f, 0.0f,
-                         0.0f, 0.0f, 0.0f,
-                         sx, sy, sz,
-                         r, g, b, a,
-                         0, 0, 2, 0, (const char*)nullptr, (const char*)nullptr, 0);
+    static inline void SetPedIntoVehicle(Ped ped, Vehicle v, int seat) { CallNative<void>(0xF75B0D629E1C063DULL, ped, v, seat); }
+    static inline float GetModelMaxSpeed(Hash model) { return CallNative<float>(0xF417C2502FFFED43ULL, model); }
+    static inline float GetModelAcceleration(Hash model) { return CallNative<float>(0x8C044C5C84505B6AULL, model); }
+    static inline float GetModelMaxBraking(Hash model) { return CallNative<float>(0xDC53FD41B4ED944CULL, model); }
+    static inline float GetModelMaxTraction(Hash model) { return CallNative<float>(0x539DE94D44FDFD0DULL, model); }
+    static inline int GetModelSeats(Hash model) { return CallNative<int>(0x2AD93716F184EDA4ULL, model); }
+    static inline void DrawMarker(int type, float x, float y, float z, float sx, float sy, float sz, int r, int g, int b, int a) {
+        CallNative<void>(0x28477EC23D892089ULL, type, x, y, z, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                         sx, sy, sz, r, g, b, a, 0, 0, 2, 0, (const char*)nullptr, (const char*)nullptr, 0);
     }
     static inline void DrawRect(float x, float y, float w, float h, int r, int g, int b, int a) {
         CallNative<void>(0x3A618A217E5154F0ULL, x, y, w, h, r, g, b, a, 0);
     }
-    static inline void SetTextFont(int font) {
-        CallNative<void>(0x66E0276CC5F6B9DAULL, font);
-    }
-    static inline void SetTextScale(float sx, float sy) {
-        CallNative<void>(0x07C837F9A01C34C9ULL, sx, sy);
-    }
-    static inline void SetTextColour(int r, int g, int b, int a) {
-        CallNative<void>(0xBE6B23FFA53FB442ULL, r, g, b, a);
-    }
-    static inline void SetTextCentre(BOOL32 align) {
-        CallNative<void>(0xC02F4DBFB51D988BULL, align);
-    }
-    static inline void SetTextOutline() {
-        CallNative<void>(0x2513DFB0FB8400FEULL);
-    }
-    static inline void BeginText(const char* type) {
-        CallNative<void>(0x25FBB336DF1804CBULL, type);
-    }
-    static inline void AddTextStr(const char* str) {
-        CallNative<void>(0x6C188BE134E074AAULL, str);
-    }
-    static inline void EndText(float x, float y) {
-        CallNative<void>(0xCD015E5BB0D96A57ULL, x, y, 0);
-    }
-    static inline BOOL32 IsControlJustPressed(int pad, int ctrl) {
-        return CallNative<BOOL32>(0x580417101DDB492FULL, pad, ctrl);
-    }
-    static inline BOOL32 NetworkIsSessionStarted() {
-        return CallNative<BOOL32>(0x9DE624D2FC4B603FULL);
-    }
-    static inline BOOL32 StatGetInt(Hash stat, int* outVal, int p2) {
-        return CallNative<BOOL32>(0x767FBC2AC802EF3DULL, stat, outVal, p2);
-    }
-    static inline BOOL32 StatSetInt(Hash stat, int val, BOOL32 save) {
-        return CallNative<BOOL32>(0xB3271D7AB655B441ULL, stat, val, save);
-    }
-    static inline Blip AddBlipForCoord(float x, float y, float z) {
-        return CallNative<Blip>(0x5A039BB0BCA604B6ULL, x, y, z);
-    }
-    static inline void SetBlipSprite(Blip b, int sprite) {
-        CallNative<void>(0xDF735600A4696DAFULL, b, sprite);
-    }
-    static inline void SetBlipColour(Blip b, int colour) {
-        CallNative<void>(0x03D7FB09E75D6B7EULL, b, colour);
-    }
-    static inline void SetBlipScale(Blip b, float scale) {
-        CallNative<void>(0xD38744167B2FA257ULL, b, scale);
-    }
-    static inline void SetBlipAsShortRange(Blip b, BOOL32 toggle) {
-        CallNative<void>(0xBE8BE4FE60E27B72ULL, b, toggle);
-    }
+    static inline void SetTextFont(int font) { CallNative<void>(0x66E0276CC5F6B9DAULL, font); }
+    static inline void SetTextScale(float sx, float sy) { CallNative<void>(0x07C837F9A01C34C9ULL, sx, sy); }
+    static inline void SetTextColour(int r, int g, int b, int a) { CallNative<void>(0xBE6B23FFA53FB442ULL, r, g, b, a); }
+    static inline void SetTextCentre(BOOL32 align) { CallNative<void>(0xC02F4DBFB51D988BULL, align); }
+    static inline void SetTextOutline() { CallNative<void>(0x2513DFB0FB8400FEULL); }
+    static inline void BeginText(const char* type) { CallNative<void>(0x25FBB336DF1804CBULL, type); }
+    static inline void AddTextStr(const char* str) { CallNative<void>(0x6C188BE134E074AAULL, str); }
+    static inline void EndText(float x, float y) { CallNative<void>(0xCD015E5BB0D96A57ULL, x, y, 0); }
+    static inline BOOL32 IsControlJustPressed(int pad, int ctrl) { return CallNative<BOOL32>(0x580417101DDB492FULL, pad, ctrl); }
+    static inline BOOL32 NetworkIsSessionStarted() { return CallNative<BOOL32>(0x9DE624D2FC4B603FULL); }
+    static inline BOOL32 StatGetInt(Hash stat, int* outVal, int p2) { return CallNative<BOOL32>(0x767FBC2AC802EF3DULL, stat, outVal, p2); }
+    static inline BOOL32 StatSetInt(Hash stat, int val, BOOL32 save) { return CallNative<BOOL32>(0xB3271D7AB655B441ULL, stat, val, save); }
+    static inline Blip AddBlipForCoord(float x, float y, float z) { return CallNative<Blip>(0x5A039BB0BCA604B6ULL, x, y, z); }
+    static inline void SetBlipSprite(Blip b, int sprite) { CallNative<void>(0xDF735600A4696DAFULL, b, sprite); }
+    static inline void SetBlipColour(Blip b, int colour) { CallNative<void>(0x03D7FB09E75D6B7EULL, b, colour); }
+    static inline void SetBlipScale(Blip b, float scale) { CallNative<void>(0xD38744167B2FA257ULL, b, scale); }
+    static inline void SetBlipAsShortRange(Blip b, BOOL32 toggle) { CallNative<void>(0xBE8BE4FE60E27B72ULL, b, toggle); }
     static inline void SetBlipName(Blip b, const char* name) {
         CallNative<void>(0xF9113A30DE5C6670ULL, "STRING");
         AddTextStr(name);
@@ -340,25 +249,25 @@ static const CarCatalogItem kCatalog[] = {
 };
 static const int kCatalogCount = (int)(sizeof(kCatalog) / sizeof(kCatalog[0]));
 
-static const Vec3 kShowroomMarker  = { -56.8f,  -1096.8f, 26.4f };
-static const Vec3 kShowroomPreview = { -47.5f,  -1097.2f, 26.4f };
-static const Vec3 kShowroomSpawn   = { -30.5f,  -1089.5f, 26.4f };
+static const Vec3 kShowroomMarker   = { -56.8f, -1096.8f, 26.4f };
+static const Vec3 kShowroomPreview  = { -47.5f, -1097.2f, 26.4f };
+static const Vec3 kShowroomSpawn    = { -30.5f, -1089.5f, 26.4f };
 static const float kShowroomHeading = 68.0f;
 
-static const Vec3 kBazarMarker     = { 215.2f,  -810.1f,  30.7f };
-static const Vec3 kBazarPreview    = { 223.8f,  -805.2f,  30.6f };
-static const Vec3 kBazarSpawn      = { 228.5f,  -799.5f,  30.6f };
+static const Vec3 kBazarMarker      = { 215.2f, -810.1f, 30.7f };
+static const Vec3 kBazarPreview     = { 223.8f, -805.2f, 30.6f };
+static const Vec3 kBazarSpawn       = { 228.5f, -799.5f, 30.6f };
 static const float kBazarHeading    = 248.0f;
 
 static const ParkingSpot kParkingSpots[] = {
-    { "Parking - Legion Square",   { 213.8f,   -791.5f,  30.8f  }, { 222.5f,   -786.0f,  30.7f  }, 250.0f },
-    { "Parking - Mission Row",     { 454.6f,   -1017.4f, 28.4f  }, { 446.2f,   -1025.5f, 28.6f  }, 5.0f   },
-    { "Parking - Vespucci Beach",  { -1185.0f, -1502.0f, 4.4f   }, { -1176.5f, -1494.0f, 4.4f   }, 125.0f },
-    { "Parking - Del Perro",       { -1648.0f, -996.0f,  13.0f  }, { -1638.0f, -992.0f,  13.0f  }, 50.0f  },
-    { "Parking - Rockford Hills",  { -810.2f,  -185.6f,  37.6f  }, { -802.0f,  -181.0f,  37.6f  }, 120.0f },
-    { "Parking - Vinewood",        { 319.0f,   173.0f,   103.6f }, { 327.5f,   170.0f,   103.6f }, 160.0f },
-    { "Parking - Sandy Shores",    { 1737.4f,  3709.6f,  34.1f  }, { 1729.0f,  3714.0f,  34.1f  }, 25.0f  },
-    { "Parking - Paleto Bay",      { -275.0f,  6226.0f,  31.5f  }, { -267.0f,  6232.0f,  31.5f  }, 45.0f  }
+    { "Parking - Legion Square",  { 213.8f,   -791.5f,  30.8f  }, { 222.5f,   -786.0f,  30.7f  }, 250.0f },
+    { "Parking - Mission Row",    { 454.6f,   -1017.4f, 28.4f  }, { 446.2f,   -1025.5f, 28.6f  }, 5.0f   },
+    { "Parking - Vespucci Beach", { -1185.0f, -1502.0f, 4.4f   }, { -1176.5f, -1494.0f, 4.4f   }, 125.0f },
+    { "Parking - Del Perro",      { -1648.0f, -996.0f,  13.0f  }, { -1638.0f, -992.0f,  13.0f  }, 50.0f  },
+    { "Parking - Rockford Hills", { -810.2f,  -185.6f,  37.6f  }, { -802.0f,  -181.0f,  37.6f  }, 120.0f },
+    { "Parking - Vinewood",       { 319.0f,   173.0f,   103.6f }, { 327.5f,   170.0f,   103.6f }, 160.0f },
+    { "Parking - Sandy Shores",   { 1737.4f,  3709.6f,  34.1f  }, { 1729.0f,  3714.0f,  34.1f  }, 25.0f  },
+    { "Parking - Paleto Bay",     { -275.0f,  6226.0f,  31.5f  }, { -267.0f,  6232.0f,  31.5f  }, 45.0f  }
 };
 static const int kParkingCount = (int)(sizeof(kParkingSpots) / sizeof(kParkingSpots[0]));
 static std::string gSyncDir = ".";
@@ -652,6 +561,7 @@ static bool SpawnSinglePlayerCar(const OwnedCar& car, const Vec3& pos, float hea
     N::SetModelAsNoLongerNeeded(h);
     return gActiveVeh != 0;
 }
+
 static void DrawTxt(const char* text, float x, float y, float scale, int r, int g, int b, int a, bool center = false) {
     N::SetTextFont(0);
     N::SetTextScale(scale, scale);
@@ -724,6 +634,7 @@ static void DrawListMenu(const char* title, const std::vector<std::string>& rows
     N::DrawRect(x, y, w, 0.030f, 0, 0, 0, 225);
     DrawTxt(footer, x, y - 0.011f, 0.23f, 200, 225, 255, 255, true);
 }
+
 static MenuMode gMode = MENU_NONE;
 static int gCatIdx = 0;
 static int gRowIdx = 0;
@@ -804,122 +715,118 @@ static void TickRoleplaySystem() {
         gMode = (gMode == MENU_BAZAR_SELL) ? MENU_BAZAR_BUY : MENU_NONE;
         gRowIdx = 0;
     } else if (gMode == MENU_SHOWROOM) {
-        if (KeyLeft() && now - gLastKey > 140)  { gLastKey = now; gCatIdx = (gCatIdx - 1 + kCategoryCount) % kCategoryCount; gRowIdx = 0; }
-        if (KeyRight() && now - gLastKey > 140) { gLastKey = now; gCatIdx = (gCatIdx + 1) % kCategoryCount; gRowIdx = 0; }
-        std::vector<int> list = FilteredCatalogIndices();
-        int n = (int)list.size();
-        if (gRowIdx >= n) gRowIdx = 0;
-        if (KeyUp() && now - gLastKey > 120)    { gLastKey = now; gRowIdx = (gRowIdx - 1 + n) % n; }
-        if (KeyDown() && now - gLastKey > 120)  { gLastKey = now; gRowIdx = (gRowIdx + 1) % n; }
-
-        const CarCatalogItem& item = kCatalog[list[gRowIdx]];
-        ShowPreviewVehicle(item.model, kShowroomPreview, kShowroomHeading, 111, 0);
-        DrawStatsCard(item.label, item.model, item.price);
-
-        std::vector<std::string> rows;
-        for (int idx : list) {
-            char buf[112];
-            std::snprintf(buf, sizeof(buf), "%s  -  $%d", kCatalog[idx].label, kCatalog[idx].price);
-            rows.push_back(buf);
-        }
-        char hdr[64], ftr[112];
-        std::snprintf(hdr, sizeof(hdr), "MAHRAZ [%s]", kCategories[gCatIdx]);
-        std::snprintf(ftr, sizeof(ftr), "CASH: $%d | Chap/Rast: Pol | E: Krin", GetCash());
-        DrawListMenu(hdr, rows, gRowIdx, ftr);
-
-        if (KeyAccept() && now - gLastKey > 220) {
-            gLastKey = now;
-            int cash = GetCash();
-            if (cash < item.price) {
-                PushBanner("Paray pewistt niya!");
-            } else {
-                SetCash(cash - item.price);
-                OwnedCar oc = { MakeUid("CAR"), item.category, item.model, item.label, item.price, 111, 0 };
-                gMyCars.push_back(oc);
-                SaveGarageDB(gMyCars);
-                ClearPreviewVehicle();
-                SpawnSinglePlayerCar(oc, kShowroomSpawn, kShowroomHeading);
-                gMode = MENU_NONE;
-                PushBanner("Sayara krit: " + oc.label);
-            }
-        }
-    } else if (gMode == MENU_PARKING) {
-        std::vector<std::string> rows;
-        if (gMyCars.empty()) rows.push_back("Hich sayarayakt niya!");
-        for (const auto& c : gMyCars) rows.push_back(c.label);
-        int n = (int)rows.size();
-        if (KeyUp() && now - gLastKey > 130)   { gLastKey = now; gRowIdx = (gRowIdx - 1 + n) % n; }
-        if (KeyDown() && now - gLastKey > 130) { gLastKey = now; gRowIdx = (gRowIdx + 1) % n; }
-        if (!gMyCars.empty()) DrawStatsCard(gMyCars[gRowIdx].label, gMyCars[gRowIdx].model, gMyCars[gRowIdx].price);
-        DrawListMenu(kParkingSpots[gParkingIdx].name, rows, gRowIdx, "E/A: Spawn | Back: Daxstn");
-        if (KeyAccept() && now - gLastKey > 220) {
-            gLastKey = now;
-            if (!gMyCars.empty()) {
-                SpawnSinglePlayerCar(gMyCars[gRowIdx], kParkingSpots[gParkingIdx].spawn, kParkingSpots[gParkingIdx].heading);
-                PushBanner("Spawn kra: " + gMyCars[gRowIdx].label);
-            }
-            gMode = MENU_NONE;
-        }
-    } else if (gMode == MENU_BAZAR_BUY) {
-        std::vector<std::string> rows;
-        rows.push_back("+ DANANI SAYARAY XOM BO FROSHTN");
-        for (const auto& b : gOnlineBazar) {
-            char buf[112];
-            std::snprintf(buf, sizeof(buf), "%s - $%d (%s)", b.label.c_str(), b.price, b.sellerName.c_str());
-            rows.push_back(buf);
-        }
-        int n = (int)rows.size();
-        if (gRowIdx >= n) gRowIdx = 0;
-        if (KeyUp() && now - gLastKey > 130)   { gLastKey = now; gRowIdx = (gRowIdx - 1 + n) % n; }
-        if (KeyDown() && now - gLastKey > 130) { gLastKey = now; gRowIdx = (gRowIdx + 1) % n; }
-        if (gRowIdx > 0 && (size_t)(gRowIdx - 1) < gOnlineBazar.size()) {
-            const BazarListing& b = gOnlineBazar[gRowIdx - 1];
-            ShowPreviewVehicle(b.model, kBazarPreview, kBazarHeading, b.primaryColor, b.secondaryColor);
-            DrawStatsCard(b.label, b.model, b.price);
-        } else {
-            ClearPreviewVehicle();
-        }
-        char ftr[112];
-        std::snprintf(ftr, sizeof(ftr), "CASH: $%d | E/A: Halbzhardn | Back: Daxstn", GetCash());
-        DrawListMenu("BAZARI ONLINE", rows, gRowIdx, ftr);
-
-        if (KeyAccept() && now - gLastKey > 220) {
-            gLastKey = now;
-            if (gRowIdx == 0) {
-                LoadGarageDB(gMyCars);
-                if (!gMyCars.empty()) { gMode = MENU_BAZAR_SELL; gRowIdx = 0; }
-                else PushBanner("Sayarat niya bo froshtn!");
-            } else {
-                size_t idx = (size_t)(gRowIdx - 1);
-                BazarListing pick = gOnlineBazar[idx];
-                if (pick.sellerName == gPlayerTag) {
-                    gOnlineBazar.erase(gOnlineBazar.begin() + idx);
-                    SaveBazarDB(gOnlineBazar);
-                    gMyCars.push_back({ MakeUid("RET"), pick.category, pick.model, pick.label, pick.price, pick.primaryColor, pick.secondaryColor });
-                    SaveGarageDB(gMyCars);
-                    PushBanner("Sayarakat garandrayawa parking!");
-                } else if (GetCash() >= pick.price) {
-                    SetCash(GetCash() - pick.price);
-                    gOnlineBazar.erase(gOnlineBazar.begin() + idx);
-                    SaveBazarDB(gOnlineBazar);
-                    AddSellerPayout(pick.sellerName, pick.price, pick.label);
-                    OwnedCar oc = { MakeUid("BUY"), pick.category, pick.model, pick.label, pick.price, pick.primaryColor, pick.secondaryColor };
-                    gMyCars.push_back(oc);
-                    SaveGarageDB(gMyCars);
-                    ClearPreviewVehicle();
-                    SpawnSinglePlayerCar(oc, kBazarSpawn, kBazarHeading);
-                    gMode = MENU_NONE;
-                    PushBanner("La bazar krit: " + oc.label);
-                } else {
-                    PushBanner("Parat bash niya!");
-                }
-            }
-        }
-    } else if (gMode == MENU_BAZAR_SELL) {
-        int n = (int)gMyCars.size();
-        if (n == 0) { gMode = MENU_BAZAR_BUY; return; }
-        if (KeyUp() && now - gLastKey > 130)    { gLastKey = now; gRowIdx = (gRowIdx - 1 + n) % n; }
-        if (KeyDown() && now - gLastKey > 130)  { gLastKey = now; gRowIdx = (gRowIdx + 1) % n; }
+if (KeyLeft() && now - gLastKey > 140)  { gLastKey = now; gCatIdx = (gCatIdx - 1 + kCategoryCount) % kCategoryCount; gRowIdx = 0; }
+if (KeyRight() && now - gLastKey > 140) { gLastKey = now; gCatIdx = (gCatIdx + 1) % kCategoryCount; gRowIdx = 0; }
+std::vector list = FilteredCatalogIndices();
+int n = (int)list.size();
+if (gRowIdx >= n) gRowIdx = 0;
+if (KeyUp() && now - gLastKey > 120)    { gLastKey = now; gRowIdx = (gRowIdx - 1 + n) % n; }
+if (KeyDown() && now - gLastKey > 120)  { gLastKey = now; gRowIdx = (gRowIdx + 1) % n; }
+const CarCatalogItem& item = kCatalog[list[gRowIdx]];
+ShowPreviewVehicle(item.model, kShowroomPreview, kShowroomHeading, 111, 0);
+DrawStatsCard(item.label, item.model, item.price);
+std::vectorstd::string rows;
+for (int idx : list) {
+char buf[112];
+std::snprintf(buf, sizeof(buf), "%s  -  $%d", kCatalog[idx].label, kCatalog[idx].price);
+rows.push_back(buf);
+}
+char hdr[64], ftr[112];
+std::snprintf(hdr, sizeof(hdr), "MAHRAZ [%s]", kCategories[gCatIdx]);
+std::snprintf(ftr, sizeof(ftr), "CASH: $%d | Chap/Rast: Pol | E: Krin", GetCash());
+DrawListMenu(hdr, rows, gRowIdx, ftr);
+if (KeyAccept() && now - gLastKey > 220) {
+gLastKey = now;
+int cash = GetCash();
+if (cash < item.price) {
+PushBanner("Paray pewistt niya!");
+} else {
+SetCash(cash - item.price);
+OwnedCar oc = { MakeUid("CAR"), item.category, item.model, item.label, item.price, 111, 0 };
+gMyCars.push_back(oc);
+SaveGarageDB(gMyCars);
+ClearPreviewVehicle();
+SpawnSinglePlayerCar(oc, kShowroomSpawn, kShowroomHeading);
+gMode = MENU_NONE;
+PushBanner("Sayara krit: " + oc.label);
+}
+}
+} else if (gMode == MENU_PARKING) {
+std::vectorstd::string rows;
+if (gMyCars.empty()) rows.push_back("Hich sayarayakt niya!");
+for (const auto& c : gMyCars) rows.push_back(c.label);
+int n = (int)rows.size();
+if (KeyUp() && now - gLastKey > 130)   { gLastKey = now; gRowIdx = (gRowIdx - 1 + n) % n; }
+if (KeyDown() && now - gLastKey > 130) { gLastKey = now; gRowIdx = (gRowIdx + 1) % n; }
+if (!gMyCars.empty()) DrawStatsCard(gMyCars[gRowIdx].label, gMyCars[gRowIdx].model, gMyCars[gRowIdx].price);
+DrawListMenu(kParkingSpots[gParkingIdx].name, rows, gRowIdx, "E/A: Spawn | Back: Daxstn");
+if (KeyAccept() && now - gLastKey > 220) {
+gLastKey = now;
+if (!gMyCars.empty()) {
+SpawnSinglePlayerCar(gMyCars[gRowIdx], kParkingSpots[gParkingIdx].spawn, kParkingSpots[gParkingIdx].heading);
+PushBanner("Spawn kra: " + gMyCars[gRowIdx].label);
+}
+gMode = MENU_NONE;
+}
+} else if (gMode == MENU_BAZAR_BUY) {
+std::vectorstd::string rows;
+rows.push_back("+ DANANI SAYARAY XOM BO FROSHTN");
+for (const auto& b : gOnlineBazar) {
+char buf[112];
+std::snprintf(buf, sizeof(buf), "%s - $%d (%s)", b.label.c_str(), b.price, b.sellerName.c_str());
+rows.push_back(buf);
+}
+int n = (int)rows.size();
+if (gRowIdx >= n) gRowIdx = 0;
+if (KeyUp() && now - gLastKey > 130)   { gLastKey = now; gRowIdx = (gRowIdx - 1 + n) % n; }
+if (KeyDown() && now - gLastKey > 130) { gLastKey = now; gRowIdx = (gRowIdx + 1) % n; }
+if (gRowIdx > 0 && (size_t)(gRowIdx - 1) < gOnlineBazar.size()) {
+const BazarListing& b = gOnlineBazar[gRowIdx - 1];
+ShowPreviewVehicle(b.model, kBazarPreview, kBazarHeading, b.primaryColor, b.secondaryColor);
+DrawStatsCard(b.label, b.model, b.price);
+} else {
+ClearPreviewVehicle();
+}
+char ftr[112];
+std::snprintf(ftr, sizeof(ftr), "CASH: $%d | E/A: Halbzhardn | Back: Daxstn", GetCash());
+DrawListMenu("BAZARI ONLINE", rows, gRowIdx, ftr);
+if (KeyAccept() && now - gLastKey > 220) {
+gLastKey = now;
+if (gRowIdx == 0) {
+LoadGarageDB(gMyCars);
+if (!gMyCars.empty()) { gMode = MENU_BAZAR_SELL; gRowIdx = 0; }
+else PushBanner("Sayarat niya bo froshtn!");
+} else {
+size_t idx = (size_t)(gRowIdx - 1);
+BazarListing pick = gOnlineBazar[idx];
+if (pick.sellerName == gPlayerTag) {
+gOnlineBazar.erase(gOnlineBazar.begin() + idx);
+SaveBazarDB(gOnlineBazar);
+gMyCars.push_back({ MakeUid("RET"), pick.category, pick.model, pick.label, pick.price, pick.primaryColor, pick.secondaryColor });
+SaveGarageDB(gMyCars);
+PushBanner("Sayarakat garandrayawa parking!");
+} else if (GetCash() >= pick.price) {
+SetCash(GetCash() - pick.price);
+gOnlineBazar.erase(gOnlineBazar.begin() + idx);
+SaveBazarDB(gOnlineBazar);
+AddSellerPayout(pick.sellerName, pick.price, pick.label);
+OwnedCar oc = { MakeUid("BUY"), pick.category, pick.model, pick.label, pick.price, pick.primaryColor, pick.secondaryColor };
+gMyCars.push_back(oc);
+SaveGarageDB(gMyCars);
+ClearPreviewVehicle();
+SpawnSinglePlayerCar(oc, kBazarSpawn, kBazarHeading);
+gMode = MENU_NONE;
+PushBanner("La bazar krit: " + oc.label);
+} else {
+PushBanner("Parat bash niya!");
+}
+}
+}
+} else if (gMode == MENU_BAZAR_SELL) {
+int n = (int)gMyCars.size();
+if (n == 0) { gMode = MENU_BAZAR_BUY; return; }
+if (KeyUp() && now - gLastKey > 130)    { gLastKey = now; gRowIdx = (gRowIdx - 1 + n) % n; }
+if (KeyDown() && now - gLastKey > 130)  { gLastKey = now; gRowIdx = (gRowIdx + 1) % n; }
 if (KeyLeft() && now - gLastKey > 130)  { gLastKey = now; gSellPriceStep = (gSellPriceStep - 1 + kBazarPriceCount) % kBazarPriceCount; }
 if (KeyRight() && now - gLastKey > 130) { gLastKey = now; gSellPriceStep = (gSellPriceStep + 1) % kBazarPriceCount; }
 int sellPrice = kBazarPrices[gSellPriceStep];
@@ -949,42 +856,38 @@ DrawTxt(gBannerMsg.c_str(), 0.5f, 0.78f, 0.34f, 120, 245, 150, 255, true);
 }
 }
 static void CleanupAllSpawned() {
-    ClearPreviewVehicle();
-    if (gActiveVeh != 0 && N::DoesEntityExist(gActiveVeh)) {
-        N::SetEntityAsMissionEntity(gActiveVeh, 1, 1);
-        N::DeleteVehicle(&gActiveVeh);
-        gActiveVeh = 0;
-    }
+ClearPreviewVehicle();
+if (gActiveVeh != 0 && N::DoesEntityExist(gActiveVeh)) {
+N::SetEntityAsMissionEntity(gActiveVeh, 1, 1);
+N::DeleteVehicle(&gActiveVeh);
+gActiveVeh = 0;
 }
-
+}
 void ScriptMain() {
-    LoadSyncSettings();
-    LoadGarageDB(gMyCars);
-    LoadBazarDB(gOnlineBazar);
-
-    AddMapBlip(kShowroomMarker, 225, 3, "MAHRAZ (SHOWROOM)");
-    AddMapBlip(kBazarMarker,    523, 5, "BAZAR ONLINE");
-    for (int i = 0; i < kParkingCount; ++i) {
-        AddMapBlip(kParkingSpots[i].marker, 357, 2, "PARKING SAYARA");
-    }
-
-    while (true) {
-        TickRoleplaySystem();
-        scriptWait(0);
-    }
+LoadSyncSettings();
+LoadGarageDB(gMyCars);
+LoadBazarDB(gOnlineBazar);
+AddMapBlip(kShowroomMarker, 225, 3, "MAHRAZ (SHOWROOM)");
+AddMapBlip(kBazarMarker,    523, 5, "BAZAR ONLINE");
+for (int i = 0; i < kParkingCount; ++i) {
+AddMapBlip(kParkingSpots[i].marker, 357, 2, "PARKING SAYARA");
 }
-
+while (true) {
+TickRoleplaySystem();
+scriptWait(0);
+}
+}
 BOOL APIENTRY DllMain(HMODULE hInstance, DWORD reason, LPVOID lpReserved) {
-    (void)lpReserved;
-    switch (reason) {
-        case DLL_PROCESS_ATTACH:
-            DisableThreadLibraryCalls(hInstance);
-            scriptRegister(hInstance, ScriptMain);
-            break;
-        case DLL_PROCESS_DETACH:
-            CleanupAllSpawned();
-            scriptUnregister(hInstance);
-            break;
-    }
-    return TRUE;
+(void)lpReserved;
+switch (reason) {
+case DLL_PROCESS_ATTACH:
+DisableThreadLibraryCalls(hInstance);
+scriptRegister(hInstance, ScriptMain);
+break;
+case DLL_PROCESS_DETACH:
+CleanupAllSpawned();
+scriptUnregister(hInstance);
+break;
+}
+return TRUE;
 }
