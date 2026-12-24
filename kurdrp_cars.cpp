@@ -211,7 +211,7 @@ static std::string MarketDataPath(const char* fileName) {
 }
 
 static void WriteFileSafe(const std::string& targetPath, const std::string& content) {
-    std::ofstream out(targetPath, std::ios::trunc | std::ios::binary);
+    std::ofstream out(targetPath, std::ios::trunc);
     out << content;
     out.flush();
 }
@@ -384,20 +384,21 @@ static constexpr int kSavedModSlotCount = static_cast<int>(sizeof(kSavedModSlots
 struct ColorPreset {
     int id;
     const char* name;
+    int price;
 };
 static const ColorPreset kColorPresets[] = {
-    { 4, "Silver" },
-    { 0, "Rash (Black)" },
-    { 111, "Spi (White)" },
-    { 27, "Sur (Red)" },
-    { 64, "Shin (Blue)" },
-    { 70, "Shini Kal" },
-    { 50, "Sawz (Green)" },
-    { 88, "Zard (Yellow)" },
-    { 38, "Prtaqali" },
-    { 71, "Banawshayi" },
-    { 120, "Chrome" },
-    { 158, "Zerin (Gold)" }
+    { 4, "Silver", 8000 },
+    { 0, "Rash (Black)", 12000 },
+    { 111, "Spi (White)", 14000 },
+    { 27, "Sur (Red)", 16000 },
+    { 64, "Shin (Blue)", 18000 },
+    { 70, "Shini Kal", 20000 },
+    { 50, "Sawz (Green)", 22000 },
+    { 88, "Zard (Yellow)", 25000 },
+    { 38, "Prtaqali", 28000 },
+    { 71, "Banawshayi", 32000 },
+    { 120, "Chrome", 45000 },
+    { 158, "Zerin (Gold)", 55000 }
 };
 static constexpr int kColorPresetCount = static_cast<int>(sizeof(kColorPresets) / sizeof(kColorPresets[0]));
 
@@ -474,7 +475,7 @@ static const ParkingSpot kParkings[] = {
 static const Vec3 kDealerGarage = { -44.2f, -1097.4f, 26.4f };
 static const Vec3 kOutsideBuyParking = { -42.5f, -1077.5f, 26.8f };
 static const Vec3 kOnlineMarketGreen = { -49.0f, -1080.5f, 26.7f };
-static const Vec3 kCustomSpot = { -37.2f, -1096.0f, 26.4f };
+static const Vec3 kCustomSpot = { -31.8f, -1089.8f, 26.4f };
 
 static const char* kOwnedFile = "kurdrp_owned_v2.txt";
 static const char* kMarketFile = "kurdrp_market.txt";
@@ -496,6 +497,9 @@ struct MarketListing {
     std::string tune;
 };
 
+static std::vector<OwnedCar> gOwnedCache;
+static bool gOwnedLoaded = false;
+
 static int CatalogCount() {
     return static_cast<int>(sizeof(kCatalog) / sizeof(kCatalog[0]));
 }
@@ -511,6 +515,7 @@ static std::string GenerateListingId() {
 }
 
 static std::vector<OwnedCar> LoadAllOwnedRecords() {
+    if (gOwnedLoaded) return gOwnedCache;
     std::vector<OwnedCar> out;
     std::ifstream in(DataPath(kOwnedFile));
     std::string line;
@@ -545,10 +550,14 @@ static std::vector<OwnedCar> LoadAllOwnedRecords() {
             }
         }
     }
-    return out;
+    gOwnedCache = out;
+    gOwnedLoaded = true;
+    return gOwnedCache;
 }
 
 static void SaveAllOwnedRecords(const std::vector<OwnedCar>& list) {
+    gOwnedCache = list;
+    gOwnedLoaded = true;
     std::ostringstream oss;
     for (const auto& oc : list) {
         std::string t = oc.tune.empty() ? DefaultSilverTune() : oc.tune;
@@ -582,11 +591,9 @@ static int AddOwnedCar(int catalogIdx, int initialSpawned, const std::string& tu
 
 static void UpdateOwnedCarTune(int uid, const std::string& tune) {
     if (uid <= 0 || tune.empty()) return;
-    std::string acc = MyAccountId();
-    std::string me = MyPlayerName();
     std::vector<OwnedCar> list = LoadAllOwnedRecords();
     for (auto& oc : list) {
-        if (oc.uid == uid && (oc.owner == acc || oc.owner == me)) {
+        if (oc.uid == uid) {
             if (oc.tune != tune) {
                 oc.tune = tune;
                 SaveAllOwnedRecords(list);
@@ -597,11 +604,9 @@ static void UpdateOwnedCarTune(int uid, const std::string& tune) {
 }
 
 static bool RemoveOwnedCarByUid(int uid) {
-    std::string acc = MyAccountId();
-    std::string me = MyPlayerName();
     std::vector<OwnedCar> list = LoadAllOwnedRecords();
     for (std::size_t i = 0; i < list.size(); ++i) {
-        if (list[i].uid == uid && (list[i].owner == acc || list[i].owner == me)) {
+        if (list[i].uid == uid) {
             list.erase(list.begin() + static_cast<std::ptrdiff_t>(i));
             SaveAllOwnedRecords(list);
             return true;
@@ -895,6 +900,7 @@ static void ScriptMain() {
 
         Ped ped = PlayerPedId();
         Vec3 pPos = GetEntityCoords(ped);
+        Vehicle curVeh = GetVehiclePedIsIn(ped, 0);
 
         if (Dist(pPos, kDealerGarage) < 120.0f) {
             DrawMarker(25, kDealerGarage.x, kDealerGarage.y, kDealerGarage.z - 0.90f, 3.0f, 3.0f, 1.0f, 0, 220, 90, 210);
@@ -928,17 +934,12 @@ static void ScriptMain() {
         bool moveRt = ControlJustPressed(2, 190) || KeyTap(VK_RIGHT, lastKey);
 
         if (menuMode == 0) {
-            if (Dist(pPos, kCustomSpot) < 3.6f) {
+            if (curVeh != 0 && Dist(GetEntityCoords(curVeh), kCustomSpot) < 3.6f) {
                 DrawText2D("~y~[A / E]~w~ Custom Sayara (Rang / Hez / Juankari)", 0.27f, 0.86f, 0.36f, 255, 255, 255, 255);
                 if (padA || KeyTap('E', lastKey)) {
-                    Vehicle curVeh = GetVehiclePedIsIn(ped, 0);
-                    if (curVeh != 0) {
-                        SetVehicleModKit(curVeh, 0);
-                        menuMode = 4;
-                        selected = 0;
-                    } else {
-                        Notify("~y~[CUSTOM] ~w~Ba sayaraka wara sar baznaka!");
-                    }
+                    SetVehicleModKit(curVeh, 0);
+                    menuMode = 4;
+                    selected = 0;
                 }
             } else if (Dist(pPos, kDealerGarage) < 3.2f) {
                 DrawText2D("~g~[A / E]~w~ Garage Krini Sayara (FiveM View)", 0.33f, 0.86f, 0.38f, 255, 255, 255, 255);
@@ -1324,7 +1325,7 @@ static void ScriptMain() {
         }
         else if (menuMode == 4) {
             Vehicle v = GetVehiclePedIsIn(ped, 0);
-            if (v == 0) {
+            if (v == 0 || Dist(GetEntityCoords(v), kCustomSpot) >= 3.8f) {
                 menuMode = 0;
                 continue;
             }
@@ -1337,7 +1338,7 @@ static void ScriptMain() {
             int p = kSilverColor, s = kSilverColor, pearl = kSilverColor, wheel = kSilverColor;
             GetVehicleColours(v, &p, &s);
             GetVehicleExtraColours(v, &pearl, &wheel);
-            int delta = moveRt ? 1 : (moveLt ? -1 : 0);
+            int delta = (moveRt || KeyTap('E', lastKey) || padA) ? 1 : ((moveLt || KeyTap('F', lastKey)) ? -1 : 0);
             bool changed = false;
 
             auto FindColorIdx = [&](int colId) -> int {
@@ -1346,56 +1347,88 @@ static void ScriptMain() {
                 }
                 return 0;
             };
-            auto CycleModSlot = [&](int slot, int dir) -> bool {
+            auto TryChargeCash = [&](int cost) -> bool {
+                int cash = GetCash();
+                if (cash < cost) {
+                    char msg[160];
+                    std::snprintf(msg, sizeof(msg), "~r~[CUSTOM] ~w~Paray cash-akat tawaw niya! ($%d pewista)", cost);
+                    Notify(msg);
+                    return false;
+                }
+                SetCash(cash - cost);
+                return true;
+            };
+            auto CycleModSlotPaid = [&](int slot, int dir, int basePrice, int perLevelPrice) -> bool {
                 int cnt = GetNumVehicleMods(v, slot);
                 if (cnt <= 0) return false;
                 int cur = GetVehicleMod(v, slot);
                 int total = cnt + 1;
                 int pos = (cur < 0) ? 0 : (cur + 1);
-                pos = (pos + dir + total) % total;
-                SetVehicleMod(v, slot, pos - 1, 0);
+                int nextPos = (pos + dir + total) % total;
+                int nextMod = nextPos - 1;
+                int cost = (nextMod < 0) ? 0 : (basePrice + (nextMod + 1) * perLevelPrice);
+                if (cost > 0 && !TryChargeCash(cost)) return false;
+                SetVehicleMod(v, slot, nextMod, 0);
                 return true;
             };
+
+            const int kTurboPrice = 65000;
+            const int kTintPrices[6] = { 0, 12000, 18000, 26000, 35000, 48000 };
 
             if (delta != 0) {
                 if (selected == 0) {
                     int idx = (FindColorIdx(p) + delta + kColorPresetCount) % kColorPresetCount;
-                    p = kColorPresets[idx].id;
-                    pearl = p;
-                    SetVehicleColours(v, p, s);
-                    SetVehicleExtraColours(v, pearl, wheel);
-                    changed = true;
+                    int cost = kColorPresets[idx].price;
+                    if (TryChargeCash(cost)) {
+                        p = kColorPresets[idx].id;
+                        pearl = p;
+                        SetVehicleColours(v, p, s);
+                        SetVehicleExtraColours(v, pearl, wheel);
+                        changed = true;
+                    }
                 } else if (selected == 1) {
                     int idx = (FindColorIdx(s) + delta + kColorPresetCount) % kColorPresetCount;
-                    s = kColorPresets[idx].id;
-                    SetVehicleColours(v, p, s);
-                    changed = true;
+                    int cost = kColorPresets[idx].price + 4000;
+                    if (TryChargeCash(cost)) {
+                        s = kColorPresets[idx].id;
+                        SetVehicleColours(v, p, s);
+                        changed = true;
+                    }
                 } else if (selected == 2) {
                     int idx = (FindColorIdx(wheel) + delta + kColorPresetCount) % kColorPresetCount;
-                    wheel = kColorPresets[idx].id;
-                    SetVehicleExtraColours(v, pearl, wheel);
-                    changed = true;
+                    int cost = kColorPresets[idx].price + 6000;
+                    if (TryChargeCash(cost)) {
+                        wheel = kColorPresets[idx].id;
+                        SetVehicleExtraColours(v, pearl, wheel);
+                        changed = true;
+                    }
                 } else if (selected == 3) {
-                    changed = CycleModSlot(11, delta);
+                    changed = CycleModSlotPaid(11, delta, 35000, 15000);
                 } else if (selected == 4) {
-                    changed = CycleModSlot(12, delta);
+                    changed = CycleModSlotPaid(12, delta, 24000, 10000);
                 } else if (selected == 5) {
-                    changed = CycleModSlot(13, delta);
+                    changed = CycleModSlotPaid(13, delta, 30000, 12000);
                 } else if (selected == 6) {
-                    changed = CycleModSlot(15, delta);
+                    changed = CycleModSlotPaid(15, delta, 22000, 9000);
                 } else if (selected == 7) {
-                    changed = CycleModSlot(16, delta);
+                    changed = CycleModSlotPaid(16, delta, 40000, 18000);
                 } else if (selected == 8) {
-                    ToggleVehicleMod(v, 18, IsToggleModOn(v, 18) ? 0 : 1);
-                    changed = true;
+                    bool turningOn = !IsToggleModOn(v, 18);
+                    if (!turningOn || TryChargeCash(kTurboPrice)) {
+                        ToggleVehicleMod(v, 18, turningOn ? 1 : 0);
+                        changed = true;
+                    }
                 } else if (selected == 9) {
-                    changed = CycleModSlot(0, delta);
+                    changed = CycleModSlotPaid(0, delta, 28000, 8500);
                 } else if (selected == 10) {
                     int tint = GetVehicleWindowTint(v);
                     if (tint < 0) tint = 0;
-                    tint = (tint + delta + 6) % 6;
-                    SetVehicleWindowTint(v, tint);
-                    changed = true;
+                    int nextTint = (tint + delta + 6) % 6;
+                    int cost = kTintPrices[nextTint];
+                    if (cost == 0 || TryChargeCash(cost)) {
+                        SetVehicleWindowTint(v, nextTint);
+                        changed = true;
+                    }
                 }
             }
 
@@ -1419,33 +1452,47 @@ static void ScriptMain() {
                 "Spoiler",
                 "Shwshai Rash (Tint)"
             };
-            char vals[kCustomItems][64];
-            std::snprintf(vals[0], sizeof(vals[0]), "%s", kColorPresets[FindColorIdx(p)].name);
-            std::snprintf(vals[1], sizeof(vals[1]), "%s", kColorPresets[FindColorIdx(s)].name);
-            std::snprintf(vals[2], sizeof(vals[2]), "%s", kColorPresets[FindColorIdx(wheel)].name);
-            std::snprintf(vals[3], sizeof(vals[3]), "Asti %d", GetVehicleMod(v, 11) + 1);
-            std::snprintf(vals[4], sizeof(vals[4]), "Asti %d", GetVehicleMod(v, 12) + 1);
-            std::snprintf(vals[5], sizeof(vals[5]), "Asti %d", GetVehicleMod(v, 13) + 1);
-            std::snprintf(vals[6], sizeof(vals[6]), "Asti %d", GetVehicleMod(v, 15) + 1);
-            std::snprintf(vals[7], sizeof(vals[7]), "Asti %d", GetVehicleMod(v, 16) + 1);
-            std::snprintf(vals[8], sizeof(vals[8]), "%s", IsToggleModOn(v, 18) ? "Chalak" : "Kuzhawawa");
-            std::snprintf(vals[9], sizeof(vals[9]), "Jori %d", GetVehicleMod(v, 0) + 1);
-            std::snprintf(vals[10], sizeof(vals[10]), "Asti %d", GetVehicleWindowTint(v) < 0 ? 0 : GetVehicleWindowTint(v));
+            int pIdx = FindColorIdx(p);
+            int sIdx = FindColorIdx(s);
+            int wIdx = FindColorIdx(wheel);
+            int engMod = GetVehicleMod(v, 11);
+            int brkMod = GetVehicleMod(v, 12);
+            int trnMod = GetVehicleMod(v, 13);
+            int susMod = GetVehicleMod(v, 15);
+            int armMod = GetVehicleMod(v, 16);
+            int spMod = GetVehicleMod(v, 0);
+            int curTint = GetVehicleWindowTint(v) < 0 ? 0 : (GetVehicleWindowTint(v) % 6);
 
-            DrawRect(0.165f, 0.675f, 0.29f, 0.50f, 12, 14, 20, 232);
-            DrawText2D("CUSTOM SAYARA (KURDI)", 0.035f, 0.435f, 0.32f, 255, 210, 60, 255);
-            float y = 0.480f;
+            char vals[kCustomItems][72];
+            std::snprintf(vals[0], sizeof(vals[0]), "%s - $%d", kColorPresets[pIdx].name, kColorPresets[pIdx].price);
+            std::snprintf(vals[1], sizeof(vals[1]), "%s - $%d", kColorPresets[sIdx].name, kColorPresets[sIdx].price + 4000);
+            std::snprintf(vals[2], sizeof(vals[2]), "%s - $%d", kColorPresets[wIdx].name, kColorPresets[wIdx].price + 6000);
+            std::snprintf(vals[3], sizeof(vals[3]), "Asti %d - $%d", engMod + 1, 35000 + (engMod + 2) * 15000);
+            std::snprintf(vals[4], sizeof(vals[4]), "Asti %d - $%d", brkMod + 1, 24000 + (brkMod + 2) * 10000);
+            std::snprintf(vals[5], sizeof(vals[5]), "Asti %d - $%d", trnMod + 1, 30000 + (trnMod + 2) * 12000);
+            std::snprintf(vals[6], sizeof(vals[6]), "Asti %d - $%d", susMod + 1, 22000 + (susMod + 2) * 9000);
+            std::snprintf(vals[7], sizeof(vals[7]), "Asti %d - $%d", armMod + 1, 40000 + (armMod + 2) * 18000);
+            std::snprintf(vals[8], sizeof(vals[8]), "%s - $%d", IsToggleModOn(v, 18) ? "Chalak" : "Kuzhawawa", kTurboPrice);
+            std::snprintf(vals[9], sizeof(vals[9]), "Jori %d - $%d", spMod + 1, 28000 + (spMod + 2) * 8500);
+            std::snprintf(vals[10], sizeof(vals[10]), "Asti %d - $%d", curTint, kTintPrices[(curTint + 1) % 6]);
+
+            DrawRect(0.180f, 0.675f, 0.32f, 0.50f, 12, 14, 20, 232);
+            DrawText2D("CUSTOM SAYARA (KURDI)", 0.032f, 0.435f, 0.31f, 255, 210, 60, 255);
+            float y = 0.478f;
             for (int i = 0; i < kCustomItems; ++i) {
-                char row[192];
+                char row[210];
                 std::snprintf(row, sizeof(row), "%s%s: <%s>",
                     (i == selected ? "> " : "  "), labels[i], vals[i]);
-                DrawText2D(row, 0.035f, y, 0.25f,
+                DrawText2D(row, 0.032f, y, 0.23f,
                     i == selected ? 255 : 220,
                     i == selected ? 225 : 220,
                     i == selected ? 60 : 220, 255);
-                y += 0.032f;
+                y += 0.031f;
             }
-            DrawText2D("[UP/DOWN] Halbzhardn | [LEFT/RIGHT] Gorin | [X] Xazn", 0.035f, 0.855f, 0.21f, 205, 205, 205, 255);
+            char cashRow[120];
+            std::snprintf(cashRow, sizeof(cashRow), "Cash: $%d", GetCash());
+            DrawText2D(cashRow, 0.032f, 0.824f, 0.24f, 120, 255, 160, 255);
+            DrawText2D("[UP/DOWN] Halbzhardn | [LEFT/RIGHT/E/F] Krin | [X] Xazn", 0.032f, 0.858f, 0.19f, 205, 205, 205, 255);
         }
     }
 }
