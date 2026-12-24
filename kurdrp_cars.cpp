@@ -90,6 +90,12 @@ namespace GRAPHICS {
     }
 }
 
+namespace PAD {
+    inline bool IS_CONTROL_JUST_PRESSED(int padIndex, int control) {
+        return Invoke<int>(0x580417101DDB492FULL, padIndex, control) != 0;
+    }
+}
+
 namespace GAMEPLAY {
     inline Hash GET_HASH_KEY(const char* s) { return Invoke<Hash>(0xD24D37CC275948CCULL, s); }
 }
@@ -236,15 +242,13 @@ enum MenuMode {
 static const char* kAccountFile = "kurdrp_account.txt";
 static const char* kOwnedFile   = "kurdrp_owned_v2.txt";
 
-// Host-y server-y OneState bazar (be https://)
 static const wchar_t* kBazarApiHost = L"example.com";
 static const wchar_t* kBazarApiPath = L"/market";
 static const INTERNET_PORT kBazarApiPort = INTERNET_DEFAULT_HTTPS_PORT;
 
-// Shwenakani map: Garage Krin, Parking (1x Spawn), Bazary Online
 static const Vector3 kGarageSpot  = {-44.0f, -1097.0f, 26.4f};
-static const Vector3 kParkingSpot = {-34.0f, -1090.0f, 26.4f};
-static const Vector3 kBazarSpot   = {-26.0f, -1084.0f, 26.4f};
+static const Vector3 kParkingSpot = {-36.0f, -1092.0f, 26.4f};
+static const Vector3 kBazarSpot   = {-28.0f, -1087.0f, 26.4f};
 
 static std::string g_accountId;
 static std::vector<OwnedCar> g_owned;
@@ -257,6 +261,7 @@ static int g_sellAskPrice = 0;
 static ULONGLONG g_lastMarketSyncMs = 0;
 static ULONGLONG g_lastPayoutCheckMs = 0;
 static ULONGLONG g_lastKeyMs = 0;
+
 static void Notify(const char* text) {
     UI::_SET_NOTIFICATION_TEXT_ENTRY("STRING");
     UI::_ADD_TEXT_COMPONENT_STRING(text);
@@ -273,6 +278,49 @@ static void DrawText2D(const char* text, float x, float y, float scale, int r, i
     UI::_DRAW_TEXT(x, y);
 }
 
+static bool AcceptPressed() {
+    ULONGLONG now = GetTickCount64();
+    if (now - g_lastKeyMs < 160) return false;
+    if (PAD::IS_CONTROL_JUST_PRESSED(0, 21) ||
+        (GetAsyncKeyState(VK_RETURN) & 0x8000) ||
+        (GetAsyncKeyState('E') & 0x8000)) {
+        g_lastKeyMs = now;
+        return true;
+    }
+    return false;
+}
+
+static bool ClosePressed() {
+    ULONGLONG now = GetTickCount64();
+    if (now - g_lastKeyMs < 160) return false;
+    if (PAD::IS_CONTROL_JUST_PRESSED(0, 22) ||
+        (GetAsyncKeyState(VK_BACK) & 0x8000)) {
+        g_lastKeyMs = now;
+        return true;
+    }
+    return false;
+}
+
+static bool NavPressed(int controlId, int vk) {
+    ULONGLONG now = GetTickCount64();
+    if (now - g_lastKeyMs < 150) return false;
+    if (PAD::IS_CONTROL_JUST_PRESSED(0, controlId) ||
+        (GetAsyncKeyState(vk) & 0x8000)) {
+        g_lastKeyMs = now;
+        return true;
+    }
+    return false;
+}
+
+static bool KeyPressed(int vk) {
+    ULONGLONG now = GetTickCount64();
+    if (now - g_lastKeyMs < 160) return false;
+    if (GetAsyncKeyState(vk) & 0x8000) {
+        g_lastKeyMs = now;
+        return true;
+    }
+    return false;
+}
 static Hash ModelHashOf(int catalogIndex) {
     if (catalogIndex < 0 || catalogIndex >= kCatalogCount) return 0;
     return GAMEPLAY::GET_HASH_KEY(kCatalog[catalogIndex].modelName);
@@ -542,7 +590,6 @@ static bool SpawnFromParking(int ownedSlot) {
     }
     return false;
 }
-
 static bool OneState_ListCar(int ownedSlot, int askPrice) {
     LoadOwned();
     if (ownedSlot < 0 || ownedSlot >= (int)g_owned.size()) return false;
@@ -615,26 +662,17 @@ static void OneState_ClaimPayouts() {
         Notify(msg);
     }
 }
+
 static float DistSq(const Vector3& a, const Vector3& b) {
     float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
     return dx * dx + dy * dy + dz * dz;
-}
-
-static bool KeyPressed(int vk) {
-    ULONGLONG now = GetTickCount64();
-    if (now - g_lastKeyMs < 160) return false;
-    if (GetAsyncKeyState(vk) & 0x8000) {
-        g_lastKeyMs = now;
-        return true;
-    }
-    return false;
 }
 
 static void CreateMapBlip(const Vector3& p, int sprite, int color, const char* label) {
     Blip b = UI::ADD_BLIP_FOR_COORD(p.x, p.y, p.z);
     UI::SET_BLIP_SPRITE(b, sprite);
     UI::SET_BLIP_COLOUR(b, color);
-    UI::SET_BLIP_AS_SHORT_RANGE(b, true);
+    UI::SET_BLIP_AS_SHORT_RANGE(b, false);
     UI::BEGIN_TEXT_COMMAND_SET_BLIP_NAME("STRING");
     UI::_ADD_TEXT_COMPONENT_STRING(label);
     UI::END_TEXT_COMMAND_SET_BLIP_NAME(b);
@@ -658,20 +696,19 @@ static void DrawStatsCard(int catIdx) {
     drawBar("Braking", VEHICLE::GET_VEHICLE_MODEL_MAX_BRAKING(h) / 1.4f, 0.365f);
     drawBar("Traction", VEHICLE::GET_VEHICLE_MODEL_MAX_TRACTION(h) / 3.0f, 0.400f);
 }
-
 static void RenderMenu() {
     if (g_menu == MENU_NONE) return;
     GRAPHICS::DRAW_RECT(0.42f, 0.45f, 0.38f, 0.42f, 10, 14, 20, 220);
 
-    if (KeyPressed('X')) {
+    if (ClosePressed()) {
         g_menu = MENU_NONE;
         return;
     }
 
     char line[192];
     if (g_menu == MENU_GARAGE) {
-        if (KeyPressed(VK_DOWN)) g_sel = (g_sel + 1) % kCatalogCount;
-        if (KeyPressed(VK_UP)) g_sel = (g_sel + kCatalogCount - 1) % kCatalogCount;
+        if (NavPressed(173, VK_DOWN)) g_sel = (g_sel + 1) % kCatalogCount;
+        if (NavPressed(172, VK_UP)) g_sel = (g_sel + kCatalogCount - 1) % kCatalogCount;
         DrawText2D("GARAGE SAYARA (KRIN)", 0.24f, 0.26f, 0.38f, 80, 235, 120, 255);
         int start = (g_sel > 6) ? g_sel - 6 : 0;
         for (int i = 0; i < 8 && (start + i) < kCatalogCount; ++i) {
@@ -685,7 +722,7 @@ static void RenderMenu() {
         DrawText2D(line, 0.24f, 0.57f, 0.28f, 200, 220, 240, 255);
         DrawText2D("[A / ENTER] Krin | [X] Laydan", 0.24f, 0.61f, 0.28f, 180, 255, 180, 255);
         DrawStatsCard(g_sel);
-        if (KeyPressed(VK_RETURN) || KeyPressed('A')) {
+        if (AcceptPressed()) {
             int price = kCatalog[g_sel].basePrice;
             if (GetPlayerCash() < price) {
                 Notify("~r~[GARAGE] ~w~Paray girfant tawaw niya!");
@@ -702,25 +739,26 @@ static void RenderMenu() {
             DrawText2D("Hich sayarayaki amada niya.", 0.24f, 0.33f, 0.31f, 230, 230, 230, 255);
         } else {
             if (g_sel >= (int)g_owned.size()) g_sel = 0;
-            if (KeyPressed(VK_DOWN)) g_sel = (g_sel + 1) % (int)g_owned.size();
+            if (NavPressed(173, VK_DOWN)) g_sel = (g_sel + 1) % (int)g_owned.size();
+            if (NavPressed(172, VK_UP)) g_sel = (g_sel + (int)g_owned.size() - 1) % (int)g_owned.size();
             for (int i = 0; i < (int)g_owned.size() && i < 8; ++i) {
                 std::snprintf(line, sizeof(line), "%s#%d %s", (i == g_sel ? "> " : "  "),
                               i + 1, kCatalog[g_owned[i].catalogIndex].displayName);
                 DrawText2D(line, 0.24f, 0.31f + i * 0.03f, 0.30f, 240, 240, 240, 255);
             }
             DrawStatsCard(g_owned[g_sel].catalogIndex);
-            if (KeyPressed('E') || KeyPressed(VK_RETURN) || KeyPressed('A')) {
+            if (AcceptPressed()) {
                 SpawnFromParking(g_sel);
             }
         }
         DrawText2D("[DOWN] Gorin | [A/E] Spawn | [X] Laydan", 0.24f, 0.61f, 0.28f, 180, 220, 255, 255);
     } else if (g_menu == MENU_BAZAR_HOME) {
-        if (KeyPressed(VK_DOWN) || KeyPressed(VK_UP)) g_sel = 1 - g_sel;
+        if (NavPressed(173, VK_DOWN) || NavPressed(172, VK_UP)) g_sel = 1 - g_sel;
         DrawText2D("ONLINE BAZAR", 0.24f, 0.26f, 0.38f, 80, 235, 120, 255);
         DrawText2D(g_sel == 0 ? "> 1. KRIN (Sayaray Xalk)" : "  1. KRIN (Sayaray Xalk)", 0.24f, 0.33f, 0.32f, 255, 255, 255, 255);
         DrawText2D(g_sel == 1 ? "> 2. FROSHTN (Sayarakani Xot)" : "  2. FROSHTN (Sayarakani Xot)", 0.24f, 0.38f, 0.32f, 255, 255, 255, 255);
         DrawText2D("[A / ENTER] Krdnawa | [X] Laydan", 0.24f, 0.61f, 0.28f, 180, 255, 180, 255);
-        if (KeyPressed(VK_RETURN) || KeyPressed('A')) {
+        if (AcceptPressed()) {
             g_menu = (g_sel == 0) ? MENU_BAZAR_BUY : MENU_BAZAR_SELL;
             g_sel = 0;
             g_sellAskPrice = g_owned.empty() ? 0 : kCatalog[g_owned[0].catalogIndex].basePrice;
@@ -732,7 +770,8 @@ static void RenderMenu() {
             DrawText2D("Hich sayarayak bo froshtn niya.", 0.24f, 0.33f, 0.31f, 230, 230, 230, 255);
         } else {
             if (g_sel >= (int)g_market.size()) g_sel = 0;
-            if (KeyPressed(VK_DOWN)) g_sel = (g_sel + 1) % (int)g_market.size();
+            if (NavPressed(173, VK_DOWN)) g_sel = (g_sel + 1) % (int)g_market.size();
+            if (NavPressed(172, VK_UP)) g_sel = (g_sel + (int)g_market.size() - 1) % (int)g_market.size();
             for (int i = 0; i < (int)g_market.size() && i < 8; ++i) {
                 const auto& m = g_market[i];
                 const char* pfx = (i == g_sel) ? "> " : "  ";
@@ -746,7 +785,7 @@ static void RenderMenu() {
                 DrawText2D(line, 0.24f, 0.31f + i * 0.03f, 0.30f, 240, 240, 240, 255);
             }
             DrawStatsCard(g_market[g_sel].catalogIndex);
-            if (KeyPressed(VK_RETURN) || KeyPressed('A')) {
+            if (AcceptPressed()) {
                 OneState_BuyOrCancel(g_market[g_sel]);
             }
         }
@@ -757,22 +796,26 @@ static void RenderMenu() {
             DrawText2D("Hich sayarayakt niya bo froshtn.", 0.24f, 0.33f, 0.31f, 230, 230, 230, 255);
         } else {
             if (g_sel >= (int)g_owned.size()) g_sel = 0;
-            if (KeyPressed(VK_DOWN)) {
+            if (NavPressed(173, VK_DOWN)) {
                 g_sel = (g_sel + 1) % (int)g_owned.size();
+                g_sellAskPrice = kCatalog[g_owned[g_sel].catalogIndex].basePrice;
+            }
+            if (NavPressed(172, VK_UP)) {
+                g_sel = (g_sel + (int)g_owned.size() - 1) % (int)g_owned.size();
                 g_sellAskPrice = kCatalog[g_owned[g_sel].catalogIndex].basePrice;
             }
             int catIdx = g_owned[g_sel].catalogIndex;
             int minP = MinPriceFor(catIdx), maxP = MaxPriceFor(catIdx);
             if (g_sellAskPrice < minP || g_sellAskPrice > maxP) g_sellAskPrice = kCatalog[catIdx].basePrice;
-            if (KeyPressed(VK_LEFT))  g_sellAskPrice = (g_sellAskPrice - 1000 < minP) ? minP : g_sellAskPrice - 1000;
-            if (KeyPressed(VK_RIGHT)) g_sellAskPrice = (g_sellAskPrice + 1000 > maxP) ? maxP : g_sellAskPrice + 1000;
+            if (NavPressed(174, VK_LEFT))  g_sellAskPrice = (g_sellAskPrice - 1000 < minP) ? minP : g_sellAskPrice - 1000;
+            if (NavPressed(175, VK_RIGHT)) g_sellAskPrice = (g_sellAskPrice + 1000 > maxP) ? maxP : g_sellAskPrice + 1000;
 
             std::snprintf(line, sizeof(line), "> #%d %s", g_sel + 1, kCatalog[catIdx].displayName);
             DrawText2D(line, 0.24f, 0.32f, 0.31f, 255, 255, 255, 255);
             std::snprintf(line, sizeof(line), "Nrx: $%d [Min $%d - Max $%d]", g_sellAskPrice, minP, maxP);
             DrawText2D(line, 0.24f, 0.53f, 0.29f, 210, 240, 210, 255);
             DrawStatsCard(catIdx);
-            if (KeyPressed('F') || KeyPressed('A')) {
+            if (KeyPressed('F') || AcceptPressed()) {
                 OneState_ListCar(g_sel, g_sellAskPrice);
             }
         }
@@ -804,28 +847,30 @@ void ScriptMain() {
         if (g_menu == MENU_NONE) {
             if (DistSq(p, kGarageSpot) < 9.0f) {
                 DrawText2D("~g~[A / E]~w~ Garage Krini Sayara (FiveM View)", 0.35f, 0.85f, 0.34f, 255, 255, 255, 255);
-if (KeyPressed('E') || KeyPressed('A')) { g_menu = MENU_GARAGE; g_sel = 0; }
-} else if (DistSq(p, kParkingSpot) < 9.0f) {
-DrawText2D("~b~[A / E]~w~ Parking (Sayarakani Xot)", 0.35f, 0.85f, 0.34f, 255, 255, 255, 255);
-if (KeyPressed('E') || KeyPressed('A')) { LoadOwned(); g_menu = MENU_PARKING; g_sel = 0; }
-} else if (DistSq(p, kBazarSpot) < 9.0f) {
-DrawText2D("~g~[A / E]~w~ Krin/Froshtn | ~g~[RT / GAS]~w~ Froshtn", 0.35f, 0.85f, 0.34f, 255, 255, 255, 255);
-if (KeyPressed('E') || KeyPressed('A')) { g_menu = MENU_BAZAR_HOME; g_sel = 0; }
+                if (AcceptPressed()) { g_menu = MENU_GARAGE; g_sel = 0; }
+            } else if (DistSq(p, kParkingSpot) < 9.0f) {
+                DrawText2D("~b~[A / E]~w~ Parking (Sayarakani Xot)", 0.35f, 0.85f, 0.34f, 255, 255, 255, 255);
+                if (AcceptPressed()) { LoadOwned(); g_menu = MENU_PARKING; g_sel = 0; }
+            } else if (DistSq(p, kBazarSpot) < 9.0f) {
+                DrawText2D("~g~[A / E]~w~ Krin/Froshtn | ~g~[RT / GAS]~w~ Froshtn", 0.35f, 0.85f, 0.34f, 255, 255, 255, 255);
+                if (AcceptPressed()) { g_menu = MENU_BAZAR_HOME; g_sel = 0; }
+            }
+        }
+
+        RenderMenu();
+        WAIT(0);
+    }
 }
-}
-RenderMenu();
-WAIT(0);
-}
-}
+
 BOOL APIENTRY DllMain(HMODULE hInstance, DWORD reason, LPVOID lpReserved) {
-switch (reason) {
-case DLL_PROCESS_ATTACH:
-DisableThreadLibraryCalls(hInstance);
-scriptRegister(hInstance, ScriptMain);
-break;
-case DLL_PROCESS_DETACH:
-scriptUnregister(hInstance);
-break;
-}
-return TRUE;
+    switch (reason) {
+    case DLL_PROCESS_ATTACH:
+        DisableThreadLibraryCalls(hInstance);
+        scriptRegister(hInstance, ScriptMain);
+        break;
+    case DLL_PROCESS_DETACH:
+        scriptUnregister(hInstance);
+        break;
+    }
+    return TRUE;
 }
