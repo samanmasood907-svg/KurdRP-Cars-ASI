@@ -1,23 +1,223 @@
-#pragma once
+#define NOMINMAX
 #include <windows.h>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <cmath>
 #include <string>
 #include <vector>
 #include <fstream>
 #include <sstream>
-#include <cmath>
-#include <cstdio>
-#include <cstdlib>
 #include <algorithm>
 
-#include "inc/natives.h"
-#include "inc/types.h"
-#include "inc/enums.h"
-#include "inc/main.h"
+using Void    = void;
+using Any     = uint64_t;
+using Hash    = uint32_t;
+using Entity  = int;
+using Player  = int;
+using Ped     = int;
+using Vehicle = int;
+using Blip    = int;
+using BOOL32  = int;
+
+struct alignas(8) ScrVec3 {
+    float x;
+    float _pad0;
+    float y;
+    float _pad1;
+    float z;
+    float _pad2;
+};
 
 struct Vec3 {
     float x, y, z;
 };
 
+extern "C" {
+    void      scriptRegister(HMODULE module, void(*LP_SCRIPT_MAIN)());
+    void      scriptUnregister(HMODULE module);
+    void      scriptWait(DWORD time);
+    void      nativeInit(UINT64 hash);
+    void      nativePush64(UINT64 val);
+    PUINT64   nativeCall();
+}
+
+template <typename T>
+static inline UINT64 ToArg64(T v) {
+    UINT64 out = 0;
+    std::memcpy(&out, &v, sizeof(T) < sizeof(UINT64) ? sizeof(T) : sizeof(UINT64));
+    return out;
+}
+
+template <typename R, typename... Args>
+static inline R CallNative(UINT64 hash, Args... args) {
+    nativeInit(hash);
+    int dummy[] = { 0, (nativePush64(ToArg64(args)), 0)... };
+    (void)dummy;
+    PUINT64 res = nativeCall();
+    if constexpr (!std::is_void<R>::value) {
+        R out{};
+        if (res) std::memcpy(&out, res, sizeof(R));
+        return out;
+    }
+}
+namespace N {
+    static inline Ped PlayerPedId() {
+        return CallNative<Ped>(0xD80958FC74E988A6ULL);
+    }
+    static inline Player PlayerId() {
+        return CallNative<Player>(0x4F8644AF03D0E0D6ULL);
+    }
+    static inline const char* GetPlayerName(Player p) {
+        return CallNative<const char*>(0x6D0DE6A7B5DA71F8ULL, p);
+    }
+    static inline Hash GetHashKey(const char* str) {
+        return CallNative<Hash>(0xD24D37CC275948CCULL, str);
+    }
+    static inline ScrVec3 GetEntityCoords(Entity e, BOOL32 alive) {
+        return CallNative<ScrVec3>(0x3FEF770D40960D5AULL, e, alive);
+    }
+    static inline Hash GetEntityModel(Entity e) {
+        return CallNative<Hash>(0x9F47B058362C84B5ULL, e);
+    }
+    static inline BOOL32 DoesEntityExist(Entity e) {
+        return CallNative<BOOL32>(0x7239B21A38F536BAULL, e);
+    }
+    static inline void SetEntityAsMissionEntity(Entity e, BOOL32 p1, BOOL32 p2) {
+        CallNative<void>(0xAD738C3085FE7E11ULL, e, p1, p2);
+    }
+    static inline void SetEntityHeading(Entity e, float h) {
+        CallNative<void>(0x8E2530AA8ADA980EULL, e, h);
+    }
+    static inline void FreezeEntityPosition(Entity e, BOOL32 toggle) {
+        CallNative<void>(0x428CA6DBD1094446ULL, e, toggle);
+    }
+    static inline void SetEntityInvincible(Entity e, BOOL32 toggle) {
+        CallNative<void>(0x3882114BDE571AD4ULL, e, toggle);
+    }
+    static inline BOOL32 IsModelInCdimage(Hash model) {
+        return CallNative<BOOL32>(0x35B9E0803292B641ULL, model);
+    }
+    static inline BOOL32 IsModelAVehicle(Hash model) {
+        return CallNative<BOOL32>(0x19AAC8F07BFEC53EULL, model);
+    }
+    static inline void RequestModel(Hash model) {
+        CallNative<void>(0x963D27A58DF860ACULL, model);
+    }
+    static inline BOOL32 HasModelLoaded(Hash model) {
+        return CallNative<BOOL32>(0x98A4EB5D89A0C952ULL, model);
+    }
+    static inline void SetModelAsNoLongerNeeded(Hash model) {
+        CallNative<void>(0xE532F5D78798DAABULL, model);
+    }
+    static inline Vehicle CreateVehicle(Hash model, float x, float y, float z, float h, BOOL32 isNet, BOOL32 netMission) {
+        return CallNative<Vehicle>(0xAF35D0D2583051B0ULL, model, x, y, z, h, isNet, netMission, 0);
+    }
+    static inline void DeleteVehicle(Vehicle* v) {
+        CallNative<void>(0xEA386986E786A54FULL, v);
+    }
+    static inline void SetVehicleOnGroundProperly(Vehicle v) {
+        CallNative<BOOL32>(0x49733E92263139D1ULL, v, 5.0f);
+    }
+    static inline void SetVehicleColours(Vehicle v, int c1, int c2) {
+        CallNative<void>(0x4F1D4BE3A7F24601ULL, v, c1, c2);
+    }
+    static inline void SetVehicleDoorsLocked(Vehicle v, int status) {
+        CallNative<void>(0xB664292EAECF7FA6ULL, v, status);
+    }
+    static inline void SetVehicleEngineOn(Vehicle v, BOOL32 val, BOOL32 instantly, BOOL32 disableAuto) {
+        CallNative<void>(0x2497C4717C8B881EULL, v, val, instantly, disableAuto);
+    }
+    static inline void SetPedIntoVehicle(Ped ped, Vehicle v, int seat) {
+        CallNative<void>(0xF75B0D629E1C063DULL, ped, v, seat);
+    }
+    static inline float GetModelMaxSpeed(Hash model) {
+        return CallNative<float>(0xF417C2502FFFED43ULL, model);
+    }
+    static inline float GetModelAcceleration(Hash model) {
+        return CallNative<float>(0x8C044C5C84505B6AULL, model);
+    }
+    static inline float GetModelMaxBraking(Hash model) {
+        return CallNative<float>(0xDC53FD41B4ED944CULL, model);
+    }
+    static inline float GetModelMaxTraction(Hash model) {
+        return CallNative<float>(0x539DE94D44FDFD0DULL, model);
+    }
+    static inline int GetModelSeats(Hash model) {
+        return CallNative<int>(0x2AD93716F184EDA4ULL, model);
+    }
+    static inline void DrawMarker(int type, float x, float y, float z,
+                                  float sx, float sy, float sz,
+                                  int r, int g, int b, int a) {
+        CallNative<void>(0x28477EC23D892089ULL,
+                         type, x, y, z,
+                         0.0f, 0.0f, 0.0f,
+                         0.0f, 0.0f, 0.0f,
+                         sx, sy, sz,
+                         r, g, b, a,
+                         0, 0, 2, 0, (const char*)nullptr, (const char*)nullptr, 0);
+    }
+    static inline void DrawRect(float x, float y, float w, float h, int r, int g, int b, int a) {
+        CallNative<void>(0x3A618A217E5154F0ULL, x, y, w, h, r, g, b, a, 0);
+    }
+    static inline void SetTextFont(int font) {
+        CallNative<void>(0x66E0276CC5F6B9DAULL, font);
+    }
+    static inline void SetTextScale(float sx, float sy) {
+        CallNative<void>(0x07C837F9A01C34C9ULL, sx, sy);
+    }
+    static inline void SetTextColour(int r, int g, int b, int a) {
+        CallNative<void>(0xBE6B23FFA53FB442ULL, r, g, b, a);
+    }
+    static inline void SetTextCentre(BOOL32 align) {
+        CallNative<void>(0xC02F4DBFB51D988BULL, align);
+    }
+    static inline void SetTextOutline() {
+        CallNative<void>(0x2513DFB0FB8400FEULL);
+    }
+    static inline void BeginText(const char* type) {
+        CallNative<void>(0x25FBB336DF1804CBULL, type);
+    }
+    static inline void AddTextStr(const char* str) {
+        CallNative<void>(0x6C188BE134E074AAULL, str);
+    }
+    static inline void EndText(float x, float y) {
+        CallNative<void>(0xCD015E5BB0D96A57ULL, x, y, 0);
+    }
+    static inline BOOL32 IsControlJustPressed(int pad, int ctrl) {
+        return CallNative<BOOL32>(0x580417101DDB492FULL, pad, ctrl);
+    }
+    static inline BOOL32 NetworkIsSessionStarted() {
+        return CallNative<BOOL32>(0x9DE624D2FC4B603FULL);
+    }
+    static inline BOOL32 StatGetInt(Hash stat, int* outVal, int p2) {
+        return CallNative<BOOL32>(0x767FBC2AC802EF3DULL, stat, outVal, p2);
+    }
+    static inline BOOL32 StatSetInt(Hash stat, int val, BOOL32 save) {
+        return CallNative<BOOL32>(0xB3271D7AB655B441ULL, stat, val, save);
+    }
+    static inline Blip AddBlipForCoord(float x, float y, float z) {
+        return CallNative<Blip>(0x5A039BB0BCA604B6ULL, x, y, z);
+    }
+    static inline void SetBlipSprite(Blip b, int sprite) {
+        CallNative<void>(0xDF735600A4696DAFULL, b, sprite);
+    }
+    static inline void SetBlipColour(Blip b, int colour) {
+        CallNative<void>(0x03D7FB09E75D6B7EULL, b, colour);
+    }
+    static inline void SetBlipScale(Blip b, float scale) {
+        CallNative<void>(0xD38744167B2FA257ULL, b, scale);
+    }
+    static inline void SetBlipAsShortRange(Blip b, BOOL32 toggle) {
+        CallNative<void>(0xBE8BE4FE60E27B72ULL, b, toggle);
+    }
+    static inline void SetBlipName(Blip b, const char* name) {
+        CallNative<void>(0xF9113A30DE5C6670ULL, "STRING");
+        AddTextStr(name);
+        CallNative<void>(0xBC38B49BCB83BC9BULL, b);
+    }
+}
 struct CarCatalogItem {
     const char* category;
     const char* model;
@@ -68,149 +268,77 @@ enum MenuMode {
     MENU_BAZAR_BUY = 3,
     MENU_BAZAR_SELL = 4
 };
-#pragma once
-#include "kurdrp_part1_types.h"
 
 static const char* kCategories[] = {
-    "HAMW",
-    "SUPER",
-    "SPORTS",
-    "MUSCLE",
-    "CLASSICS",
-    "SEDAN",
-    "COUPE",
-    "SUV",
-    "OFFROAD",
-    "MOTO",
-    "COMPACT",
-    "VAN"
+    "HAMW", "SUPER", "SPORTS", "MUSCLE", "CLASSICS",
+    "SEDAN", "COUPE", "SUV", "OFFROAD", "MOTO", "COMPACT", "VAN"
 };
 static const int kCategoryCount = (int)(sizeof(kCategories) / sizeof(kCategories[0]));
 
 static const CarCatalogItem kCatalog[] = {
-    // SUPER
-    { "SUPER",    "adder",       "Truffade Adder",           1850000 },
-    { "SUPER",    "zentorno",    "Pegassi Zentorno",         1650000 },
-    { "SUPER",    "t20",         "Progen T20",               2400000 },
-    { "SUPER",    "osiris",      "Pegassi Osiris",           2200000 },
-    { "SUPER",    "entityxf",    "Overflod Entity XF",       1750000 },
-    { "SUPER",    "turismor",    "Grotti Turismo R",         1550000 },
-    { "SUPER",    "vacca",       "Pegassi Vacca",            1250000 },
-    { "SUPER",    "infernus",    "Pegassi Infernus",         1350000 },
-    { "SUPER",    "cheetah",     "Grotti Cheetah",           1450000 },
-    { "SUPER",    "voltic",      "Coil Voltic",              1100000 },
-    { "SUPER",    "bullet",      "Vapid Bullet",             1050000 },
-    { "SUPER",    "nero",        "Truffade Nero",            2650000 },
-    { "SUPER",    "xa21",        "Ocelot XA-21",             2800000 },
-    { "SUPER",    "vagner",      "Dewbauchee Vagner",        2500000 },
-    { "SUPER",    "krieger",     "Benefactor Krieger",       3200000 },
-    { "SUPER",    "emerus",      "Progen Emerus",            3100000 },
-    { "SUPER",    "thrax",       "Truffade Thrax",           2950000 },
-
-    // SPORTS
-    { "SPORTS",   "elegy2",      "Annis Elegy RH8",          520000  },
-    { "SPORTS",   "sultanrs",    "Karin Sultan RS",          780000  },
-    { "SPORTS",   "kuruma",      "Karin Kuruma",             640000  },
-    { "SPORTS",   "kuruma2",     "Karin Kuruma Armored",     1150000 },
-    { "SPORTS",   "jester",      "Dinka Jester",             690000  },
-    { "SPORTS",   "massacro",    "Dewbauchee Massacro",      720000  },
-    { "SPORTS",   "comet2",      "Pfister Comet",            590000  },
-    { "SPORTS",   "comet5",      "Pfister Comet SR",         1250000 },
-    { "SPORTS",   "feltzer2",    "Benefactor Feltzer",       610000  },
-    { "SPORTS",   "banshee",     "Bravado Banshee",          560000  },
-    { "SPORTS",   "carbonizzare","Grotti Carbonizzare",      680000  },
-    { "SPORTS",   "coquette",    "Invetero Coquette",        620000  },
-    { "SPORTS",   "ninef",       "Obey 9F",                  580000  },
-    { "SPORTS",   "rapidgt",     "Dewbauchee Rapid GT",      570000  },
-    { "SPORTS",   "surano",      "Benefactor Surano",        550000  },
-    { "SPORTS",   "buffalo2",    "Bravado Buffalo S",        490000  },
-    { "SPORTS",   "pariah",      "Ocelot Pariah",            1680000 },
-    { "SPORTS",   "italigto",    "Grotti Itali GTO",         1950000 },
-    { "SPORTS",   "jugular",     "Ocelot Jugular",           1420000 },
-    { "SPORTS",   "drafter",     "Obey 8F Drafter",          980000  },
-
-    // MUSCLE
-    { "MUSCLE",   "dominator",   "Vapid Dominator",          340000  },
-    { "MUSCLE",   "dominator3",  "Vapid Dominator GTX",      760000  },
-    { "MUSCLE",   "gauntlet",    "Bravado Gauntlet",         320000  },
-    { "MUSCLE",   "gauntlet4",   "Bravado Gauntlet Hellfire",890000  },
-    { "MUSCLE",   "sabregt",     "Declasse Sabre Turbo",     310000  },
-    { "MUSCLE",   "ruiner",      "Imponte Ruiner",           280000  },
-    { "MUSCLE",   "phoenix",     "Imponte Phoenix",          290000  },
-    { "MUSCLE",   "dukes",       "Imponte Dukes",            360000  },
-    { "MUSCLE",   "vigero",      "Declasse Vigero",          260000  },
-    { "MUSCLE",   "buffalo4",    "Bravado Buffalo STX",      1380000 },
-
-    // CLASSICS
-    { "CLASSICS", "ztype",       "Truffade Z-Type",          1900000 },
-    { "CLASSICS", "stinger",     "Grotti Stinger",           1120000 },
-    { "CLASSICS", "monroe",      "Pegassi Monroe",           980000  },
-    { "CLASSICS", "jb700",       "Dewbauchee JB 700",        860000  },
-    { "CLASSICS", "coquette2",   "Invetero Coquette Classic",920000  },
-    { "CLASSICS", "turismo2",    "Grotti Turismo Classic",   1240000 },
-    { "CLASSICS", "cheetah2",    "Grotti Cheetah Classic",   1280000 },
-    { "CLASSICS", "infernus2",   "Pegassi Infernus Classic", 1210000 },
-
-    // SEDAN
-    { "SEDAN",    "tailgater",   "Obey Tailgater",           390000  },
-    { "SEDAN",    "schafter2",   "Benefactor Schafter",      420000  },
-    { "SEDAN",    "oracle2",     "Ubermacht Oracle",         360000  },
-    { "SEDAN",    "fugitive",    "Cheval Fugitive",          270000  },
-    { "SEDAN",    "superd",      "Enus Super Diamond",       780000  },
-    { "SEDAN",    "cognoscenti", "Enus Cognoscenti",         820000  },
-    { "SEDAN",    "washington",  "Albany Washington",        220000  },
-    { "SEDAN",    "primo",       "Albany Primo",             190000  },
-
-    // COUPE
-    { "COUPE",    "exemplar",    "Dewbauchee Exemplar",      540000  },
-    { "COUPE",    "felon",       "Lampadati Felon",          410000  },
-    { "COUPE",    "zion",        "Ubermacht Zion",           380000  },
-    { "COUPE",    "sentinel",    "Ubermacht Sentinel",       370000  },
-    { "COUPE",    "f620",        "Ocelot F620",              460000  },
-    { "COUPE",    "windsor",     "Enus Windsor",             1180000 },
-
-    // SUV
-    { "SUV",      "baller2",     "Gallivanter Baller",       620000  },
-    { "SUV",      "cavalcade2",  "Albany Cavalcade",         510000  },
-    { "SUV",      "dubsta",      "Benefactor Dubsta",        680000  },
-    { "SUV",      "granger",     "Declasse Granger",         480000  },
-    { "SUV",      "huntley",     "Enus Huntley S",           740000  },
-    { "SUV",      "rocoto",      "Obey Rocoto",              490000  },
-    { "SUV",      "toros",       "Pegassi Toros",            1520000 },
-    { "SUV",      "rebla",       "Ubermacht Rebla GTS",      1190000 },
-
-    // OFFROAD
-    { "OFFROAD",  "sandking",    "Vapid Sandking XL",        440000  },
-    { "OFFROAD",  "bifta",       "BF Bifta",                 240000  },
-    { "OFFROAD",  "brawler",     "Coil Brawler",             790000  },
-    { "OFFROAD",  "insurgent2",  "HVY Insurgent",            1750000 },
-    { "OFFROAD",  "kamacho",     "Canis Kamacho",            680000  },
-    { "OFFROAD",  "dubsta3",     "Benefactor Dubsta 6x6",    980000  },
-    { "OFFROAD",  "rebel2",      "Karin Rebel",              210000  },
-
-    // MOTO
-    { "MOTO",     "bati",        "Pegassi Bati 801",         290000  },
-    { "MOTO",     "akuma",       "Dinka Akuma",              260000  },
-    { "MOTO",     "hakuchou",    "Shitzu Hakuchou",          480000  },
-    { "MOTO",     "double",      "Dinka Double-T",           275000  },
-    { "MOTO",     "sanchez",     "Maibatsu Sanchez",         165000  },
-    { "MOTO",     "shotaro",     "Nagasaki Shotaro",         1650000 },
-
-    // COMPACT
-    { "COMPACT",  "blista",      "Dinka Blista",             145000  },
-    { "COMPACT",  "issi2",       "Weeny Issi",               160000  },
-    { "COMPACT",  "panto",       "Benefactor Panto",         135000  },
-    { "COMPACT",  "brioso",      "Grotti Brioso R/A",        215000  },
-
-    // VAN
-    { "VAN",      "speedo",      "Vapid Speedo",             230000  },
-    { "VAN",      "rumpo",       "Bravado Rumpo",            210000  },
-    { "VAN",      "burrito3",    "Declasse Burrito",         225000  },
-    { "VAN",      "youga",       "Bravado Youga",            195000  }
+    { "SUPER",    "adder",       "Truffade Adder",            1850000 },
+    { "SUPER",    "zentorno",    "Pegassi Zentorno",          1650000 },
+    { "SUPER",    "t20",         "Progen T20",                2400000 },
+    { "SUPER",    "osiris",      "Pegassi Osiris",            2200000 },
+    { "SUPER",    "entityxf",    "Overflod Entity XF",        1750000 },
+    { "SUPER",    "turismor",    "Grotti Turismo R",          1550000 },
+    { "SUPER",    "vacca",       "Pegassi Vacca",             1250000 },
+    { "SUPER",    "infernus",    "Pegassi Infernus",          1350000 },
+    { "SUPER",    "cheetah",     "Grotti Cheetah",            1450000 },
+    { "SUPER",    "nero",        "Truffade Nero",             2650000 },
+    { "SUPER",    "xa21",        "Ocelot XA-21",              2800000 },
+    { "SUPER",    "vagner",      "Dewbauchee Vagner",         2500000 },
+    { "SUPER",    "krieger",     "Benefactor Krieger",        3200000 },
+    { "SUPER",    "emerus",      "Progen Emerus",             3100000 },
+    { "SUPER",    "thrax",       "Truffade Thrax",            2950000 },
+    { "SPORTS",   "elegy2",      "Annis Elegy RH8",           520000  },
+    { "SPORTS",   "sultanrs",    "Karin Sultan RS",           780000  },
+    { "SPORTS",   "kuruma",      "Karin Kuruma",              640000  },
+    { "SPORTS",   "kuruma2",     "Karin Kuruma Armored",      1150000 },
+    { "SPORTS",   "jester",      "Dinka Jester",              690000  },
+    { "SPORTS",   "massacro",    "Dewbauchee Massacro",       720000  },
+    { "SPORTS",   "comet2",      "Pfister Comet",             590000  },
+    { "SPORTS",   "comet5",      "Pfister Comet SR",          1250000 },
+    { "SPORTS",   "feltzer2",    "Benefactor Feltzer",        610000  },
+    { "SPORTS",   "banshee",     "Bravado Banshee",           560000  },
+    { "SPORTS",   "carbonizzare","Grotti Carbonizzare",       680000  },
+    { "SPORTS",   "pariah",      "Ocelot Pariah",             1680000 },
+    { "SPORTS",   "italigto",    "Grotti Itali GTO",          1950000 },
+    { "SPORTS",   "jugular",     "Ocelot Jugular",            1420000 },
+    { "MUSCLE",   "dominator",   "Vapid Dominator",           340000  },
+    { "MUSCLE",   "dominator3",  "Vapid Dominator GTX",       760000  },
+    { "MUSCLE",   "gauntlet",    "Bravado Gauntlet",          320000  },
+    { "MUSCLE",   "gauntlet4",   "Bravado Gauntlet Hellfire", 890000  },
+    { "MUSCLE",   "sabregt",     "Declasse Sabre Turbo",      310000  },
+    { "MUSCLE",   "buffalo4",    "Bravado Buffalo STX",       1380000 },
+    { "CLASSICS", "ztype",       "Truffade Z-Type",           1900000 },
+    { "CLASSICS", "stinger",     "Grotti Stinger",            1120000 },
+    { "CLASSICS", "turismo2",    "Grotti Turismo Classic",    1240000 },
+    { "CLASSICS", "cheetah2",    "Grotti Cheetah Classic",    1280000 },
+    { "SEDAN",    "tailgater",   "Obey Tailgater",            390000  },
+    { "SEDAN",    "schafter2",   "Benefactor Schafter",       420000  },
+    { "SEDAN",    "superd",      "Enus Super Diamond",        780000  },
+    { "COUPE",    "exemplar",    "Dewbauchee Exemplar",       540000  },
+    { "COUPE",    "felon",       "Lampadati Felon",           410000  },
+    { "COUPE",    "windsor",     "Enus Windsor",              1180000 },
+    { "SUV",      "baller2",     "Gallivanter Baller",        620000  },
+    { "SUV",      "dubsta",      "Benefactor Dubsta",         680000  },
+    { "SUV",      "toros",       "Pegassi Toros",             1520000 },
+    { "SUV",      "rebla",       "Ubermacht Rebla GTS",       1190000 },
+    { "OFFROAD",  "sandking",    "Vapid Sandking XL",         440000  },
+    { "OFFROAD",  "kamacho",     "Canis Kamacho",             680000  },
+    { "OFFROAD",  "dubsta3",     "Benefactor Dubsta 6x6",     980000  },
+    { "OFFROAD",  "insurgent2",  "HVY Insurgent",             1750000 },
+    { "MOTO",     "bati",        "Pegassi Bati 801",          290000  },
+    { "MOTO",     "akuma",       "Dinka Akuma",               260000  },
+    { "MOTO",     "hakuchou",    "Shitzu Hakuchou",           480000  },
+    { "MOTO",     "shotaro",     "Nagasaki Shotaro",          1650000 },
+    { "COMPACT",  "blista",      "Dinka Blista",              145000  },
+    { "COMPACT",  "brioso",      "Grotti Brioso R/A",         215000  },
+    { "VAN",      "speedo",      "Vapid Speedo",              230000  },
+    { "VAN",      "burrito3",    "Declasse Burrito",          225000  }
 };
 static const int kCatalogCount = (int)(sizeof(kCatalog) / sizeof(kCatalog[0]));
-#pragma once
-#include "kurdrp_part1_types.h"
 
 static const Vec3 kShowroomMarker  = { -56.8f,  -1096.8f, 26.4f };
 static const Vec3 kShowroomPreview = { -47.5f,  -1097.2f, 26.4f };
@@ -233,9 +361,6 @@ static const ParkingSpot kParkingSpots[] = {
     { "Parking - Paleto Bay",      { -275.0f,  6226.0f,  31.5f  }, { -267.0f,  6232.0f,  31.5f  }, 45.0f  }
 };
 static const int kParkingCount = (int)(sizeof(kParkingSpots) / sizeof(kParkingSpots[0]));
-#pragma once
-#include "kurdrp_part1_types.h"
-
 static std::string gSyncDir = ".";
 static std::string gPlayerTag = "Yarizan";
 
@@ -302,7 +427,7 @@ static void LoadSyncSettings() {
         }
     }
     if (gPlayerTag == "Yarizan") {
-        const char* netName = PLAYER::GET_PLAYER_NAME(PLAYER::PLAYER_ID());
+        const char* netName = N::GetPlayerName(N::PlayerId());
         if (netName && netName[0] != '\0') {
             gPlayerTag = CleanField(netName);
         }
@@ -310,33 +435,29 @@ static void LoadSyncSettings() {
 }
 
 static Hash CashStatHash() {
-    if (NETWORK::NETWORK_IS_SESSION_STARTED()) {
+    if (N::NetworkIsSessionStarted()) {
         int slot = 0;
-        STATS::STAT_GET_INT(GAMEPLAY::GET_HASH_KEY((char*)"MPPLY_LAST_MP_CHAR"), &slot, -1);
+        N::StatGetInt(N::GetHashKey("MPPLY_LAST_MP_CHAR"), &slot, -1);
         if (slot < 0 || slot > 1) slot = 0;
         char statName[64];
         std::snprintf(statName, sizeof(statName), "MP%d_WALLET_BALANCE", slot);
-        return GAMEPLAY::GET_HASH_KEY(statName);
+        return N::GetHashKey(statName);
     }
-    Hash pedModel = ENTITY::GET_ENTITY_MODEL(PLAYER::PLAYER_PED_ID());
-    if (pedModel == GAMEPLAY::GET_HASH_KEY((char*)"player_one")) {
-        return GAMEPLAY::GET_HASH_KEY((char*)"SP1_TOTAL_CASH");
-    }
-    if (pedModel == GAMEPLAY::GET_HASH_KEY((char*)"player_two")) {
-        return GAMEPLAY::GET_HASH_KEY((char*)"SP2_TOTAL_CASH");
-    }
-    return GAMEPLAY::GET_HASH_KEY((char*)"SP0_TOTAL_CASH");
+    Hash pedModel = N::GetEntityModel(N::PlayerPedId());
+    if (pedModel == N::GetHashKey("player_one")) return N::GetHashKey("SP1_TOTAL_CASH");
+    if (pedModel == N::GetHashKey("player_two")) return N::GetHashKey("SP2_TOTAL_CASH");
+    return N::GetHashKey("SP0_TOTAL_CASH");
 }
 
 static int GetCash() {
     int cash = 0;
-    STATS::STAT_GET_INT(CashStatHash(), &cash, -1);
+    N::StatGetInt(CashStatHash(), &cash, -1);
     return cash;
 }
 
 static void SetCash(int value) {
     if (value < 0) value = 0;
-    STATS::STAT_SET_INT(CashStatHash(), value, TRUE);
+    N::StatSetInt(CashStatHash(), value, 1);
 }
 
 static std::string GarageFile() { return JoinPath(gSyncDir, "kurdrp_garage_" + gPlayerTag + ".db"); }
@@ -356,7 +477,6 @@ static void SaveGarageDB(const std::vector<OwnedCar>& cars) {
 static void LoadGarageDB(std::vector<OwnedCar>& cars) {
     cars.clear();
     std::ifstream in(GarageFile().c_str());
-    if (!in.is_open()) return;
     std::string line;
     while (std::getline(in, line)) {
         line = TrimStr(line);
@@ -364,16 +484,13 @@ static void LoadGarageDB(std::vector<OwnedCar>& cars) {
         std::istringstream ls(line);
         OwnedCar c;
         std::string pS, c1, c2;
-        if (std::getline(ls, c.uid, '|') &&
-            std::getline(ls, c.category, '|') &&
-            std::getline(ls, c.model, '|') &&
-            std::getline(ls, c.label, '|') &&
-            std::getline(ls, pS, '|') &&
-            std::getline(ls, c1, '|') &&
+        if (std::getline(ls, c.uid, '|') && std::getline(ls, c.category, '|') &&
+            std::getline(ls, c.model, '|') && std::getline(ls, c.label, '|') &&
+            std::getline(ls, pS, '|') && std::getline(ls, c1, '|') &&
             std::getline(ls, c2)) {
-            c.price = atoi(pS.c_str());
-            c.primaryColor = atoi(c1.c_str());
-            c.secondaryColor = atoi(c2.c_str());
+            c.price = std::atoi(pS.c_str());
+            c.primaryColor = std::atoi(c1.c_str());
+            c.secondaryColor = std::atoi(c2.c_str());
             cars.push_back(c);
         }
     }
@@ -393,7 +510,6 @@ static void SaveBazarDB(const std::vector<BazarListing>& items) {
 static void LoadBazarDB(std::vector<BazarListing>& items) {
     items.clear();
     std::ifstream in(BazarFile().c_str());
-    if (!in.is_open()) return;
     std::string line;
     while (std::getline(in, line)) {
         line = TrimStr(line);
@@ -401,17 +517,13 @@ static void LoadBazarDB(std::vector<BazarListing>& items) {
         std::istringstream ls(line);
         BazarListing b;
         std::string pS, c1, c2;
-        if (std::getline(ls, b.listingId, '|') &&
-            std::getline(ls, b.sellerName, '|') &&
-            std::getline(ls, b.category, '|') &&
-            std::getline(ls, b.model, '|') &&
-            std::getline(ls, b.label, '|') &&
-            std::getline(ls, pS, '|') &&
-            std::getline(ls, c1, '|') &&
-            std::getline(ls, c2)) {
-            b.price = atoi(pS.c_str());
-            b.primaryColor = atoi(c1.c_str());
-            b.secondaryColor = atoi(c2.c_str());
+        if (std::getline(ls, b.listingId, '|') && std::getline(ls, b.sellerName, '|') &&
+            std::getline(ls, b.category, '|') && std::getline(ls, b.model, '|') &&
+            std::getline(ls, b.label, '|') && std::getline(ls, pS, '|') &&
+            std::getline(ls, c1, '|') && std::getline(ls, c2)) {
+            b.price = std::atoi(pS.c_str());
+            b.primaryColor = std::atoi(c1.c_str());
+            b.secondaryColor = std::atoi(c2.c_str());
             if (!b.listingId.empty() && b.price > 0) items.push_back(b);
         }
     }
@@ -440,11 +552,9 @@ static int ClaimSellerPayouts() {
         if (line.empty()) continue;
         std::istringstream ls(line);
         std::string seller, amtS, carLabel;
-        if (std::getline(ls, seller, '|') &&
-            std::getline(ls, amtS, '|') &&
-            std::getline(ls, carLabel)) {
+        if (std::getline(ls, seller, '|') && std::getline(ls, amtS, '|') && std::getline(ls, carLabel)) {
             if (seller == gPlayerTag) {
-                gained += atoi(amtS.c_str());
+                gained += std::atoi(amtS.c_str());
                 changed = true;
             } else {
                 keep << seller << "|" << amtS << "|" << carLabel << "\n";
@@ -458,12 +568,9 @@ static int ClaimSellerPayouts() {
     }
     return gained;
 }
-#pragma once
-#include "kurdrp_part1_types.h"
-
 static Vehicle gPreviewVeh = 0;
 static Vehicle gActiveVeh  = 0;
-static std::string gPreviewModel = "";
+static std::string gPreviewModel;
 static float gPreviewHeading = 0.0f;
 
 static float Clamp01(float v) {
@@ -474,127 +581,99 @@ static float Clamp01(float v) {
 
 static CarStats ReadModelStats(const std::string& modelName) {
     CarStats st = { 0.50f, 0.50f, 0.45f, 0.50f, 2 };
-    Hash h = GAMEPLAY::GET_HASH_KEY((char*)modelName.c_str());
-    if (!STREAMING::IS_MODEL_IN_CDIMAGE(h) || !STREAMING::IS_MODEL_A_VEHICLE(h)) {
-        return st;
-    }
-    float maxSpd = VEHICLE::GET_VEHICLE_MODEL_ESTIMATED_MAX_SPEED(h);
-    float accel  = VEHICLE::GET_VEHICLE_MODEL_ACCELERATION(h);
-    float brake  = VEHICLE::GET_VEHICLE_MODEL_MAX_BRAKING(h);
-    float tract  = VEHICLE::GET_VEHICLE_MODEL_MAX_TRACTION(h);
-    int seats    = VEHICLE::GET_VEHICLE_MODEL_NUMBER_OF_SEATS(h);
-
-    st.topSpeed = Clamp01(maxSpd / 56.0f);
-    st.accel    = Clamp01(accel / 0.42f);
-    st.braking  = Clamp01(brake / 1.35f);
-    st.traction = Clamp01(tract / 2.80f);
+    Hash h = N::GetHashKey(modelName.c_str());
+    if (!N::IsModelInCdimage(h) || !N::IsModelAVehicle(h)) return st;
+    st.topSpeed = Clamp01(N::GetModelMaxSpeed(h) / 56.0f);
+    st.accel    = Clamp01(N::GetModelAcceleration(h) / 0.42f);
+    st.braking  = Clamp01(N::GetModelMaxBraking(h) / 1.35f);
+    st.traction = Clamp01(N::GetModelMaxTraction(h) / 2.80f);
+    int seats   = N::GetModelSeats(h);
     st.seats    = (seats > 0) ? seats : 2;
     return st;
 }
 
 static void ClearPreviewVehicle() {
-    if (gPreviewVeh != 0 && ENTITY::DOES_ENTITY_EXIST(gPreviewVeh)) {
-        ENTITY::SET_ENTITY_AS_MISSION_ENTITY(gPreviewVeh, TRUE, TRUE);
-        VEHICLE::DELETE_VEHICLE(&gPreviewVeh);
+    if (gPreviewVeh != 0 && N::DoesEntityExist(gPreviewVeh)) {
+        N::SetEntityAsMissionEntity(gPreviewVeh, 1, 1);
+        N::DeleteVehicle(&gPreviewVeh);
     }
     gPreviewVeh = 0;
     gPreviewModel.clear();
 }
 
 static void ShowPreviewVehicle(const std::string& modelName, const Vec3& pos, float baseHeading, int col1, int col2) {
-    if (gPreviewVeh != 0 && gPreviewModel == modelName && ENTITY::DOES_ENTITY_EXIST(gPreviewVeh)) {
+    if (gPreviewVeh != 0 && gPreviewModel == modelName && N::DoesEntityExist(gPreviewVeh)) {
         gPreviewHeading += 0.35f;
         if (gPreviewHeading >= 360.0f) gPreviewHeading -= 360.0f;
-        ENTITY::SET_ENTITY_HEADING(gPreviewVeh, gPreviewHeading);
+        N::SetEntityHeading(gPreviewVeh, gPreviewHeading);
         return;
     }
     ClearPreviewVehicle();
-    Hash h = GAMEPLAY::GET_HASH_KEY((char*)modelName.c_str());
-    if (!STREAMING::IS_MODEL_IN_CDIMAGE(h) || !STREAMING::IS_MODEL_A_VEHICLE(h)) return;
-    STREAMING::REQUEST_MODEL(h);
-    int tries = 0;
-    while (!STREAMING::HAS_MODEL_LOADED(h) && tries < 60) {
-        WAIT(5);
-        tries++;
-    }
-    if (!STREAMING::HAS_MODEL_LOADED(h)) return;
+    Hash h = N::GetHashKey(modelName.c_str());
+    if (!N::IsModelInCdimage(h) || !N::IsModelAVehicle(h)) return;
+    N::RequestModel(h);
+    for (int i = 0; i < 60 && !N::HasModelLoaded(h); ++i) scriptWait(5);
+    if (!N::HasModelLoaded(h)) return;
 
     gPreviewHeading = baseHeading;
-    gPreviewVeh = VEHICLE::CREATE_VEHICLE(h, pos.x, pos.y, pos.z, gPreviewHeading, FALSE, FALSE);
+    gPreviewVeh = N::CreateVehicle(h, pos.x, pos.y, pos.z, gPreviewHeading, 0, 0);
     if (gPreviewVeh != 0) {
-        VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(gPreviewVeh);
-        VEHICLE::SET_VEHICLE_COLOURS(gPreviewVeh, col1, col2);
-        ENTITY::FREEZE_ENTITY_POSITION(gPreviewVeh, TRUE);
-        ENTITY::SET_ENTITY_INVINCIBLE(gPreviewVeh, TRUE);
-        VEHICLE::SET_VEHICLE_DOORS_LOCKED(gPreviewVeh, 2);
+        N::SetVehicleOnGroundProperly(gPreviewVeh);
+        N::SetVehicleColours(gPreviewVeh, col1, col2);
+        N::FreezeEntityPosition(gPreviewVeh, 1);
+        N::SetEntityInvincible(gPreviewVeh, 1);
+        N::SetVehicleDoorsLocked(gPreviewVeh, 2);
         gPreviewModel = modelName;
     }
-    STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED(h);
+    N::SetModelAsNoLongerNeeded(h);
 }
 
 static bool SpawnSinglePlayerCar(const OwnedCar& car, const Vec3& pos, float heading) {
-    Hash h = GAMEPLAY::GET_HASH_KEY((char*)car.model.c_str());
-    if (!STREAMING::IS_MODEL_IN_CDIMAGE(h) || !STREAMING::IS_MODEL_A_VEHICLE(h)) return false;
+    Hash h = N::GetHashKey(car.model.c_str());
+    if (!N::IsModelInCdimage(h) || !N::IsModelAVehicle(h)) return false;
 
-    if (gActiveVeh != 0 && ENTITY::DOES_ENTITY_EXIST(gActiveVeh)) {
-        ENTITY::SET_ENTITY_AS_MISSION_ENTITY(gActiveVeh, TRUE, TRUE);
-        VEHICLE::DELETE_VEHICLE(&gActiveVeh);
+    if (gActiveVeh != 0 && N::DoesEntityExist(gActiveVeh)) {
+        N::SetEntityAsMissionEntity(gActiveVeh, 1, 1);
+        N::DeleteVehicle(&gActiveVeh);
         gActiveVeh = 0;
     }
 
-    STREAMING::REQUEST_MODEL(h);
-    int tries = 0;
-    while (!STREAMING::HAS_MODEL_LOADED(h) && tries < 80) {
-        WAIT(10);
-        tries++;
-    }
-    if (!STREAMING::HAS_MODEL_LOADED(h)) return false;
+    N::RequestModel(h);
+    for (int i = 0; i < 80 && !N::HasModelLoaded(h); ++i) scriptWait(10);
+    if (!N::HasModelLoaded(h)) return false;
 
-    gActiveVeh = VEHICLE::CREATE_VEHICLE(h, pos.x, pos.y, pos.z, heading, TRUE, FALSE);
+    gActiveVeh = N::CreateVehicle(h, pos.x, pos.y, pos.z, heading, 1, 0);
     if (gActiveVeh != 0) {
-        VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(gActiveVeh);
-        VEHICLE::SET_VEHICLE_COLOURS(gActiveVeh, car.primaryColor, car.secondaryColor);
-        VEHICLE::SET_VEHICLE_ENGINE_ON(gActiveVeh, TRUE, TRUE, FALSE);
-        PED::SET_PED_INTO_VEHICLE(PLAYER::PLAYER_PED_ID(), gActiveVeh, -1);
+        N::SetVehicleOnGroundProperly(gActiveVeh);
+        N::SetVehicleColours(gActiveVeh, car.primaryColor, car.secondaryColor);
+        N::SetVehicleEngineOn(gActiveVeh, 1, 1, 0);
+        N::SetPedIntoVehicle(N::PlayerPedId(), gActiveVeh, -1);
     }
-    STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED(h);
+    N::SetModelAsNoLongerNeeded(h);
     return gActiveVeh != 0;
 }
-#pragma once
-#include "kurdrp_part1_types.h"
-#include "kurdrp_part5_preview_stats.h"
-
 static void DrawTxt(const char* text, float x, float y, float scale, int r, int g, int b, int a, bool center = false) {
-    UI::SET_TEXT_FONT(0);
-    UI::SET_TEXT_SCALE(scale, scale);
-    UI::SET_TEXT_COLOUR(r, g, b, a);
-    UI::SET_TEXT_CENTRE(center ? TRUE : FALSE);
-    UI::SET_TEXT_OUTLINE();
-    UI::_SET_TEXT_ENTRY((char*)"STRING");
-    UI::_ADD_TEXT_COMPONENT_STRING((char*)text);
-    UI::_DRAW_TEXT(x, y);
+    N::SetTextFont(0);
+    N::SetTextScale(scale, scale);
+    N::SetTextColour(r, g, b, a);
+    N::SetTextCentre(center ? 1 : 0);
+    N::SetTextOutline();
+    N::BeginText("STRING");
+    N::AddTextStr(text);
+    N::EndText(x, y);
 }
 
 static void DrawCircleMarker(const Vec3& p, float radius, int r, int g, int b, int a) {
-    GRAPHICS::DRAW_MARKER(
-        1, p.x, p.y, p.z - 0.98f,
-        0.0f, 0.0f, 0.0f,
-        0.0f, 0.0f, 0.0f,
-        radius * 2.0f, radius * 2.0f, 0.65f,
-        r, g, b, a,
-        FALSE, FALSE, 2, FALSE, NULL, NULL, FALSE
-    );
+    N::DrawMarker(1, p.x, p.y, p.z - 0.98f, radius * 2.0f, radius * 2.0f, 0.65f, r, g, b, a);
 }
 
 static void AddMapBlip(const Vec3& p, int sprite, int color, const char* name) {
-    Blip b = UI::ADD_BLIP_FOR_COORD(p.x, p.y, p.z);
-    UI::SET_BLIP_SPRITE(b, sprite);
-    UI::SET_BLIP_COLOUR(b, color);
-    UI::SET_BLIP_SCALE(b, 0.8f);
-    UI::SET_BLIP_AS_SHORT_RANGE(b, TRUE);
-    UI::BEGIN_TEXT_COMMAND_SET_BLIP_NAME((char*)"STRING");
-    UI::_ADD_TEXT_COMPONENT_STRING((char*)name);
-    UI::END_TEXT_COMMAND_SET_BLIP_NAME(b);
+    Blip b = N::AddBlipForCoord(p.x, p.y, p.z);
+    N::SetBlipSprite(b, sprite);
+    N::SetBlipColour(b, color);
+    N::SetBlipScale(b, 0.8f);
+    N::SetBlipAsShortRange(b, 1);
+    N::SetBlipName(b, name);
 }
 
 static void DrawStatBar(const char* label, float ratio, float x, float y, float w) {
@@ -602,41 +681,33 @@ static void DrawStatBar(const char* label, float ratio, float x, float y, float 
     float barX = x + 0.03f;
     float barW = w * 0.50f;
     float barH = 0.010f;
-    GRAPHICS::DRAW_RECT(barX, y, barW, barH, 45, 50, 60, 210);
+    N::DrawRect(barX, y, barW, barH, 45, 50, 60, 210);
     float fillW = barW * Clamp01(ratio);
-    GRAPHICS::DRAW_RECT(barX - (barW - fillW) * 0.5f, y, fillW, barH, 60, 215, 125, 245);
+    N::DrawRect(barX - (barW - fillW) * 0.5f, y, fillW, barH, 60, 215, 125, 245);
 }
 
-static void DrawStatsCard(const std::string& title, const std::string& model, int price, int seats) {
+static void DrawStatsCard(const std::string& title, const std::string& model, int price) {
     CarStats st = ReadModelStats(model);
-    const float x = 0.82f;
-    const float y = 0.26f;
-    const float w = 0.26f;
-    GRAPHICS::DRAW_RECT(x, y, w, 0.23f, 12, 16, 22, 225);
-    GRAPHICS::DRAW_RECT(x, y - 0.095f, w, 0.040f, 20, 95, 185, 240);
+    const float x = 0.82f, y = 0.26f, w = 0.26f;
+    N::DrawRect(x, y, w, 0.23f, 12, 16, 22, 225);
+    N::DrawRect(x, y - 0.095f, w, 0.040f, 20, 95, 185, 240);
     DrawTxt(title.c_str(), x, y - 0.107f, 0.30f, 255, 255, 255, 255, true);
 
     char info[96];
-    std::snprintf(info, sizeof(info), "Nrx: $%d  |  Kursi: %d", price, seats > 0 ? seats : st.seats);
+    std::snprintf(info, sizeof(info), "Nrx: $%d  |  Kursi: %d", price, st.seats);
     DrawTxt(info, x, y - 0.062f, 0.27f, 250, 220, 90, 255, true);
 
-    DrawStatBar("XERAYI",   st.topSpeed, x, y - 0.015f, w);
-    DrawStatBar("HEZ/ACC",  st.accel,    x, y + 0.018f, w);
-    DrawStatBar("BREK",     st.braking,  x, y + 0.051f, w);
-    DrawStatBar("KESHAN",   st.traction, x, y + 0.084f, w);
+    DrawStatBar("XERAYI",  st.topSpeed, x, y - 0.015f, w);
+    DrawStatBar("HEZ/ACC", st.accel,    x, y + 0.018f, w);
+    DrawStatBar("BREK",    st.braking,  x, y + 0.051f, w);
+    DrawStatBar("KESHAN",  st.traction, x, y + 0.084f, w);
 }
 
 static void DrawListMenu(const char* title, const std::vector<std::string>& rows, int selected, const char* footer) {
-    GRAPHICS::REQUEST_STREAMED_TEXTURE_DICT((char*)"commonmenu", FALSE);
-    const float x = 0.16f;
-    const float w = 0.27f;
-    const float headerY = 0.11f;
-    const float headerH = 0.052f;
-
-    GRAPHICS::DRAW_RECT(x, headerY, w, headerH, 16, 78, 168, 240);
+    const float x = 0.16f, w = 0.27f, headerY = 0.11f, headerH = 0.052f, rowH = 0.034f;
+    N::DrawRect(x, headerY, w, headerH, 16, 78, 168, 240);
     DrawTxt(title, x, headerY - 0.015f, 0.36f, 255, 255, 255, 255, true);
 
-    const float rowH = 0.034f;
     int total = (int)rows.size();
     int maxVis = 11;
     int start = (selected >= maxVis) ? (selected - maxVis + 1) : 0;
@@ -645,22 +716,14 @@ static void DrawListMenu(const char* title, const std::vector<std::string>& rows
     float y = headerY + headerH * 0.5f + rowH * 0.5f;
     for (int i = start; i < end; ++i) {
         bool sel = (i == selected);
-        GRAPHICS::DRAW_RECT(x, y, w, rowH, sel ? 242 : 12, sel ? 242 : 14, sel ? 242 : 18, sel ? 240 : 205);
+        N::DrawRect(x, y, w, rowH, sel ? 242 : 12, sel ? 242 : 14, sel ? 242 : 18, sel ? 240 : 205);
         DrawTxt(rows[i].c_str(), x - w * 0.45f, y - 0.012f, 0.27f,
                 sel ? 15 : 240, sel ? 15 : 240, sel ? 15 : 240, 255, false);
         y += rowH;
     }
-    GRAPHICS::DRAW_RECT(x, y, w, 0.030f, 0, 0, 0, 225);
+    N::DrawRect(x, y, w, 0.030f, 0, 0, 0, 225);
     DrawTxt(footer, x, y - 0.011f, 0.23f, 200, 225, 255, 255, true);
 }
-#pragma once
-#include "kurdrp_part1_types.h"
-#include "kurdrp_part2_catalog.h"
-#include "kurdrp_part3_locations.h"
-#include "kurdrp_part4_storage.h"
-#include "kurdrp_part5_preview_stats.h"
-#include "kurdrp_part6_ui.h"
-
 static MenuMode gMode = MENU_NONE;
 static int gCatIdx = 0;
 static int gRowIdx = 0;
@@ -684,27 +747,23 @@ static void PushBanner(const std::string& msg) {
     gBannerUntil = GetTickCount64() + 3600;
 }
 
-static float Dist3(const Vec3& a, const Vector3& b) {
-    float dx = a.x - b.x;
-    float dy = a.y - b.y;
-    float dz = a.z - b.z;
+static float Dist3(const Vec3& a, const ScrVec3& b) {
+    float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
     return std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 
-static bool KeyUp()     { return (GetAsyncKeyState(VK_UP) & 1)     || CONTROLS::IS_CONTROL_JUST_PRESSED(2, 172); }
-static bool KeyDown()   { return (GetAsyncKeyState(VK_DOWN) & 1)   || CONTROLS::IS_CONTROL_JUST_PRESSED(2, 173); }
-static bool KeyLeft()   { return (GetAsyncKeyState(VK_LEFT) & 1)   || CONTROLS::IS_CONTROL_JUST_PRESSED(2, 174); }
-static bool KeyRight()  { return (GetAsyncKeyState(VK_RIGHT) & 1)  || CONTROLS::IS_CONTROL_JUST_PRESSED(2, 175); }
-static bool KeyAccept() { return (GetAsyncKeyState(VK_RETURN) & 1) || (GetAsyncKeyState('E') & 1) || CONTROLS::IS_CONTROL_JUST_PRESSED(2, 201); }
-static bool KeyBack()   { return (GetAsyncKeyState(VK_BACK) & 1)   || (GetAsyncKeyState(VK_ESCAPE) & 1) || CONTROLS::IS_CONTROL_JUST_PRESSED(2, 202); }
+static bool KeyUp()     { return (GetAsyncKeyState(VK_UP) & 1)     || N::IsControlJustPressed(2, 172); }
+static bool KeyDown()   { return (GetAsyncKeyState(VK_DOWN) & 1)   || N::IsControlJustPressed(2, 173); }
+static bool KeyLeft()   { return (GetAsyncKeyState(VK_LEFT) & 1)   || N::IsControlJustPressed(2, 174); }
+static bool KeyRight()  { return (GetAsyncKeyState(VK_RIGHT) & 1)  || N::IsControlJustPressed(2, 175); }
+static bool KeyAccept() { return (GetAsyncKeyState(VK_RETURN) & 1) || (GetAsyncKeyState('E') & 1) || N::IsControlJustPressed(2, 201); }
+static bool KeyBack()   { return (GetAsyncKeyState(VK_BACK) & 1)   || (GetAsyncKeyState(VK_ESCAPE) & 1) || N::IsControlJustPressed(2, 202); }
 
 static std::vector<int> FilteredCatalogIndices() {
     std::vector<int> out;
     std::string cat = kCategories[gCatIdx];
     for (int i = 0; i < kCatalogCount; ++i) {
-        if (cat == "HAMW" || cat == kCatalog[i].category) {
-            out.push_back(i);
-        }
+        if (cat == "HAMW" || cat == kCatalog[i].category) out.push_back(i);
     }
     return out;
 }
@@ -715,12 +774,10 @@ static void TickRoleplaySystem() {
         gLastSync = now;
         LoadBazarDB(gOnlineBazar);
         int payout = ClaimSellerPayouts();
-        if (payout > 0) {
-            PushBanner("Sayarakat la bazar froshra! +$" + std::to_string(payout));
-        }
+        if (payout > 0) PushBanner("Sayarakat la bazar froshra! +$" + std::to_string(payout));
     }
 
-    Vector3 p = ENTITY::GET_ENTITY_COORDS(PLAYER::PLAYER_PED_ID(), TRUE);
+    ScrVec3 p = N::GetEntityCoords(N::PlayerPedId(), 1);
     DrawCircleMarker(kShowroomMarker, 2.3f, 0, 150, 255, 165);
     DrawCircleMarker(kBazarMarker,    2.3f, 255, 200, 0, 165);
 
@@ -733,28 +790,13 @@ static void TickRoleplaySystem() {
     if (gMode == MENU_NONE) {
         if (Dist3(kShowroomMarker, p) <= 2.7f) {
             DrawTxt("[E / A] Mahrazi Sayara (Hamw Sayarakan)", 0.5f, 0.86f, 0.35f, 255, 255, 255, 255, true);
-            if (KeyAccept() && now - gLastKey > 220) {
-                gLastKey = now;
-                gMode = MENU_SHOWROOM;
-                gRowIdx = 0;
-            }
+            if (KeyAccept() && now - gLastKey > 220) { gLastKey = now; gMode = MENU_SHOWROOM; gRowIdx = 0; }
         } else if (Dist3(kBazarMarker, p) <= 2.7f) {
             DrawTxt("[E / A] Bazari Online (Krin & Froshtn)", 0.5f, 0.86f, 0.35f, 255, 255, 255, 255, true);
-            if (KeyAccept() && now - gLastKey > 220) {
-                gLastKey = now;
-                LoadBazarDB(gOnlineBazar);
-                gMode = MENU_BAZAR_BUY;
-                gRowIdx = 0;
-            }
+            if (KeyAccept() && now - gLastKey > 220) { gLastKey = now; LoadBazarDB(gOnlineBazar); gMode = MENU_BAZAR_BUY; gRowIdx = 0; }
         } else if (nearPark >= 0) {
             DrawTxt("[E / A] Parkingi Sayara (Spawn)", 0.5f, 0.86f, 0.35f, 255, 255, 255, 255, true);
-            if (KeyAccept() && now - gLastKey > 220) {
-                gLastKey = now;
-                LoadGarageDB(gMyCars);
-                gParkingIdx = nearPark;
-                gMode = MENU_PARKING;
-                gRowIdx = 0;
-            }
+            if (KeyAccept() && now - gLastKey > 220) { gLastKey = now; LoadGarageDB(gMyCars); gParkingIdx = nearPark; gMode = MENU_PARKING; gRowIdx = 0; }
         }
     } else if (KeyBack() && now - gLastKey > 200) {
         gLastKey = now;
@@ -762,27 +804,25 @@ static void TickRoleplaySystem() {
         gMode = (gMode == MENU_BAZAR_SELL) ? MENU_BAZAR_BUY : MENU_NONE;
         gRowIdx = 0;
     } else if (gMode == MENU_SHOWROOM) {
+        if (KeyLeft() && now - gLastKey > 140)  { gLastKey = now; gCatIdx = (gCatIdx - 1 + kCategoryCount) % kCategoryCount; gRowIdx = 0; }
+        if (KeyRight() && now - gLastKey > 140) { gLastKey = now; gCatIdx = (gCatIdx + 1) % kCategoryCount; gRowIdx = 0; }
         std::vector<int> list = FilteredCatalogIndices();
         int n = (int)list.size();
         if (gRowIdx >= n) gRowIdx = 0;
-        if (KeyLeft() && now - gLastKey > 140)  { gLastKey = now; gCatIdx = (gCatIdx - 1 + kCategoryCount) % kCategoryCount; gRowIdx = 0; }
-        if (KeyRight() && now - gLastKey > 140) { gLastKey = now; gCatIdx = (gCatIdx + 1) % kCategoryCount; gRowIdx = 0; }
-        list = FilteredCatalogIndices();
-        n = (int)list.size();
         if (KeyUp() && now - gLastKey > 120)    { gLastKey = now; gRowIdx = (gRowIdx - 1 + n) % n; }
         if (KeyDown() && now - gLastKey > 120)  { gLastKey = now; gRowIdx = (gRowIdx + 1) % n; }
 
         const CarCatalogItem& item = kCatalog[list[gRowIdx]];
         ShowPreviewVehicle(item.model, kShowroomPreview, kShowroomHeading, 111, 0);
-        DrawStatsCard(item.label, item.model, item.price, 0);
+        DrawStatsCard(item.label, item.model, item.price);
 
         std::vector<std::string> rows;
         for (int idx : list) {
-            char buf[96];
+            char buf[112];
             std::snprintf(buf, sizeof(buf), "%s  -  $%d", kCatalog[idx].label, kCatalog[idx].price);
             rows.push_back(buf);
         }
-        char hdr[64], ftr[96];
+        char hdr[64], ftr[112];
         std::snprintf(hdr, sizeof(hdr), "MAHRAZ [%s]", kCategories[gCatIdx]);
         std::snprintf(ftr, sizeof(ftr), "CASH: $%d | Chap/Rast: Pol | E: Krin", GetCash());
         DrawListMenu(hdr, rows, gRowIdx, ftr);
@@ -810,10 +850,7 @@ static void TickRoleplaySystem() {
         int n = (int)rows.size();
         if (KeyUp() && now - gLastKey > 130)   { gLastKey = now; gRowIdx = (gRowIdx - 1 + n) % n; }
         if (KeyDown() && now - gLastKey > 130) { gLastKey = now; gRowIdx = (gRowIdx + 1) % n; }
-        if (!gMyCars.empty()) {
-            const OwnedCar& c = gMyCars[gRowIdx];
-            DrawStatsCard(c.label, c.model, c.price, 0);
-        }
+        if (!gMyCars.empty()) DrawStatsCard(gMyCars[gRowIdx].label, gMyCars[gRowIdx].model, gMyCars[gRowIdx].price);
         DrawListMenu(kParkingSpots[gParkingIdx].name, rows, gRowIdx, "E/A: Spawn | Back: Daxstn");
         if (KeyAccept() && now - gLastKey > 220) {
             gLastKey = now;
@@ -838,11 +875,11 @@ static void TickRoleplaySystem() {
         if (gRowIdx > 0 && (size_t)(gRowIdx - 1) < gOnlineBazar.size()) {
             const BazarListing& b = gOnlineBazar[gRowIdx - 1];
             ShowPreviewVehicle(b.model, kBazarPreview, kBazarHeading, b.primaryColor, b.secondaryColor);
-            DrawStatsCard(b.label, b.model, b.price, 0);
+            DrawStatsCard(b.label, b.model, b.price);
         } else {
             ClearPreviewVehicle();
         }
-        char ftr[96];
+        char ftr[112];
         std::snprintf(ftr, sizeof(ftr), "CASH: $%d | E/A: Halbzhardn | Back: Daxstn", GetCash());
         DrawListMenu("BAZARI ONLINE", rows, gRowIdx, ftr);
 
@@ -850,12 +887,8 @@ static void TickRoleplaySystem() {
             gLastKey = now;
             if (gRowIdx == 0) {
                 LoadGarageDB(gMyCars);
-                if (!gMyCars.empty()) {
-                    gMode = MENU_BAZAR_SELL;
-                    gRowIdx = 0;
-                } else {
-                    PushBanner("Sayarat niya bo froshtn!");
-                }
+                if (!gMyCars.empty()) { gMode = MENU_BAZAR_SELL; gRowIdx = 0; }
+                else PushBanner("Sayarat niya bo froshtn!");
             } else {
                 size_t idx = (size_t)(gRowIdx - 1);
                 BazarListing pick = gOnlineBazar[idx];
@@ -870,33 +903,33 @@ static void TickRoleplaySystem() {
                     gOnlineBazar.erase(gOnlineBazar.begin() + idx);
                     SaveBazarDB(gOnlineBazar);
                     AddSellerPayout(pick.sellerName, pick.price, pick.label);
-OwnedCar oc = { MakeUid("BUY"), pick.category, pick.model, pick.label, pick.price, pick.primaryColor, pick.secondaryColor };
-gMyCars.push_back(oc);
-SaveGarageDB(gMyCars);
-ClearPreviewVehicle();
-SpawnSinglePlayerCar(oc, kBazarSpawn, kBazarHeading);
-gMode = MENU_NONE;
-PushBanner("La bazar krit: " + oc.label);
-} else {
-PushBanner("Parat bash niya!");
-}
-}
-}
-} else if (gMode == MENU_BAZAR_SELL) {
-int n = (int)gMyCars.size();
-if (n == 0) { gMode = MENU_BAZAR_BUY; return; }
-if (KeyUp() && now - gLastKey > 130)    { gLastKey = now; gRowIdx = (gRowIdx - 1 + n) % n; }
-if (KeyDown() && now - gLastKey > 130)  { gLastKey = now; gRowIdx = (gRowIdx + 1) % n; }
+                    OwnedCar oc = { MakeUid("BUY"), pick.category, pick.model, pick.label, pick.price, pick.primaryColor, pick.secondaryColor };
+                    gMyCars.push_back(oc);
+                    SaveGarageDB(gMyCars);
+                    ClearPreviewVehicle();
+                    SpawnSinglePlayerCar(oc, kBazarSpawn, kBazarHeading);
+                    gMode = MENU_NONE;
+                    PushBanner("La bazar krit: " + oc.label);
+                } else {
+                    PushBanner("Parat bash niya!");
+                }
+            }
+        }
+    } else if (gMode == MENU_BAZAR_SELL) {
+        int n = (int)gMyCars.size();
+        if (n == 0) { gMode = MENU_BAZAR_BUY; return; }
+        if (KeyUp() && now - gLastKey > 130)    { gLastKey = now; gRowIdx = (gRowIdx - 1 + n) % n; }
+        if (KeyDown() && now - gLastKey > 130)  { gLastKey = now; gRowIdx = (gRowIdx + 1) % n; }
 if (KeyLeft() && now - gLastKey > 130)  { gLastKey = now; gSellPriceStep = (gSellPriceStep - 1 + kBazarPriceCount) % kBazarPriceCount; }
 if (KeyRight() && now - gLastKey > 130) { gLastKey = now; gSellPriceStep = (gSellPriceStep + 1) % kBazarPriceCount; }
 int sellPrice = kBazarPrices[gSellPriceStep];
 std::vectorstd::string rows;
 for (const auto& c : gMyCars) {
-char buf[96];
+char buf[112];
 std::snprintf(buf, sizeof(buf), "%s -> $%d", c.label.c_str(), sellPrice);
 rows.push_back(buf);
 }
-DrawStatsCard(gMyCars[gRowIdx].label, gMyCars[gRowIdx].model, sellPrice, 0);
+DrawStatsCard(gMyCars[gRowIdx].label, gMyCars[gRowIdx].model, sellPrice);
 DrawListMenu("FROSHTN LA BAZAR", rows, gRowIdx, "Chap/Rast: Nrx | E: Danan | Back: Garanawa");
 if (KeyAccept() && now - gLastKey > 220) {
 gLastKey = now;
@@ -915,13 +948,11 @@ if (now < gBannerUntil && !gBannerMsg.empty()) {
 DrawTxt(gBannerMsg.c_str(), 0.5f, 0.78f, 0.34f, 120, 245, 150, 255, true);
 }
 }
-#include "kurdrp_part7_logic.h"
-
 static void CleanupAllSpawned() {
     ClearPreviewVehicle();
-    if (gActiveVeh != 0 && ENTITY::DOES_ENTITY_EXIST(gActiveVeh)) {
-        ENTITY::SET_ENTITY_AS_MISSION_ENTITY(gActiveVeh, TRUE, TRUE);
-        VEHICLE::DELETE_VEHICLE(&gActiveVeh);
+    if (gActiveVeh != 0 && N::DoesEntityExist(gActiveVeh)) {
+        N::SetEntityAsMissionEntity(gActiveVeh, 1, 1);
+        N::DeleteVehicle(&gActiveVeh);
         gActiveVeh = 0;
     }
 }
@@ -939,11 +970,12 @@ void ScriptMain() {
 
     while (true) {
         TickRoleplaySystem();
-        WAIT(0);
+        scriptWait(0);
     }
 }
 
 BOOL APIENTRY DllMain(HMODULE hInstance, DWORD reason, LPVOID lpReserved) {
+    (void)lpReserved;
     switch (reason) {
         case DLL_PROCESS_ATTACH:
             DisableThreadLibraryCalls(hInstance);
