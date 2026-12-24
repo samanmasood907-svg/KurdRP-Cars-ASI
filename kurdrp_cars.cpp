@@ -90,6 +90,9 @@ static Vec3 GetEntityForwardVector(Entity e) {
     PaddedVec3 v = Invoke<PaddedVec3>(0x0A794A5A57F8DF91ULL, e);
     return { v.x, v.y, v.z };
 }
+static void SetEntityCoordsNoOffset(Entity e, float x, float y, float z) {
+    Invoke<void>(0x239A3351AC1DA385ULL, e, x, y, z, 0, 0, 1);
+}
 static void SetEntityHeading(Entity e, float heading) { Invoke<void>(0x8E2530AA8ADA980EULL, e, heading); }
 static void FreezeEntityPosition(Entity e, int toggle) { Invoke<void>(0x428CA6DBD1094446ULL, e, toggle); }
 static void SetEntityCollision(Entity e, int toggle, int keepPhysics) { Invoke<void>(0x1A9205C1B9EE827FULL, e, toggle, keepPhysics); }
@@ -97,6 +100,9 @@ static void SetEntityAsMissionEntity(Entity e, int p1, int p2) { Invoke<void>(0x
 static void SetVehicleOnGroundProperly(Vehicle v) { Invoke<int>(0x49733E92263139D1ULL, v, 5.0f); }
 static void DeleteVehicle(Vehicle* v) { Invoke<void>(0xEA386986E786A54FULL, v); }
 static void SetPedIntoVehicle(Ped ped, Vehicle veh, int seat) { Invoke<void>(0xF75B0D629E1C063DULL, ped, veh, seat); }
+static Vehicle GetVehiclePedIsIn(Ped ped, int lastVehicle) {
+    return Invoke<Vehicle>(0x9A9112A0FE9A4713ULL, ped, lastVehicle);
+}
 static void RequestModel(Hash model) { Invoke<void>(0x963D27A58DF860ACULL, model); }
 static bool HasModelLoaded(Hash model) { return Invoke<int>(0x98A4EB5D89A0C952ULL, model) != 0; }
 static void SetModelAsNoLongerNeeded(Hash model) { Invoke<void>(0xE532F5D78798DAABULL, model); }
@@ -414,13 +420,23 @@ static void ApplyVehicleTune(Vehicle v, const std::string& tuneStr) {
     while (std::getline(ss, tok, ',')) {
         vals.push_back(std::atoi(tok.c_str()));
     }
-    SetVehicleModKit(v, 0);
     int p = (vals.size() > 0) ? vals[0] : kSilverColor;
     int s = (vals.size() > 1) ? vals[1] : kSilverColor;
     int pearl = (vals.size() > 2) ? vals[2] : kSilverColor;
     int wheel = (vals.size() > 3) ? vals[3] : kSilverColor;
     SetVehicleColours(v, p, s);
     SetVehicleExtraColours(v, pearl, wheel);
+
+    bool hasAnyMod = (vals.size() > 4 && vals[4] >= 0) ||
+                     (vals.size() > 5 && vals[5] != 0) ||
+                     (vals.size() > 6 && vals[6] != 0);
+    for (int i = 0; i < kSavedModSlotCount && !hasAnyMod; ++i) {
+        std::size_t idx = static_cast<std::size_t>(7 + i);
+        if (idx < vals.size() && vals[idx] >= 0) hasAnyMod = true;
+    }
+    if (!hasAnyMod) return;
+
+    SetVehicleModKit(v, 0);
     if (vals.size() > 4 && vals[4] >= 0) SetVehicleWindowTint(v, vals[4]);
     if (vals.size() > 5) ToggleVehicleMod(v, 18, vals[5] ? 1 : 0);
     if (vals.size() > 6) ToggleVehicleMod(v, 22, vals[6] ? 1 : 0);
@@ -694,11 +710,16 @@ static void ClaimMyPayouts() {
     }
 }
 
-static void ClearPreview(Vehicle& previewVeh) {
-    if (previewVeh != 0) {
-        SetEntityAsMissionEntity(previewVeh, 1, 1);
-        DeleteVehicle(&previewVeh);
-        previewVeh = 0;
+static void ClearPreview(Vehicle& veh) {
+    if (veh != 0) {
+        Ped ped = PlayerPedId();
+        if (GetVehiclePedIsIn(ped, 0) == veh) {
+            Vec3 vp = GetEntityCoords(veh);
+            SetEntityCoordsNoOffset(ped, vp.x + 2.2f, vp.y, vp.z + 0.5f);
+        }
+        SetEntityAsMissionEntity(veh, 1, 1);
+        DeleteVehicle(&veh);
+        veh = 0;
     }
 }
 
@@ -884,7 +905,7 @@ static void ScriptMain() {
             if (d < 3.2f) nearParking = i;
         }
 
-        bool padA = ControlJustPressed(2, 201);
+        bool padA = ControlJustPressed(2, 201) || ControlJustPressed(0, 201);
         bool padX = ControlJustPressed(2, 203);
         bool gasRT = ControlJustPressed(0, 71) || ControlJustPressed(2, 71);
         bool moveUp = ControlJustPressed(2, 188) || KeyTap(VK_UP, lastKey) || KeyTap('W', lastKey);
@@ -967,28 +988,28 @@ static void ScriptMain() {
 
             UpdateLivePreview(selected, DefaultSilverTune());
 
-            DrawRect(0.47f, 0.48f, 0.28f, 0.54f, 12, 14, 20, 228);
-            DrawText2D("GARAGE SAYARA (KRIN)", 0.345f, 0.225f, 0.36f, 80, 255, 130, 255);
+            DrawRect(0.165f, 0.675f, 0.28f, 0.50f, 12, 14, 20, 228);
+            DrawText2D("GARAGE SAYARA (KRIN)", 0.040f, 0.435f, 0.34f, 80, 255, 130, 255);
 
             int start = (selected / 10) * 10;
             int end = (std::min)(start + 10, kCatalogCount);
-            float y = 0.275f;
+            float y = 0.482f;
             for (int i = start; i < end; ++i) {
                 char row[160];
                 std::snprintf(row, sizeof(row), "%s%s - $%d",
                     (i == selected ? "> " : "  "), kCatalog[i].label, kCatalog[i].price);
-                DrawText2D(row, 0.345f, y, 0.30f,
+                DrawText2D(row, 0.040f, y, 0.28f,
                     i == selected ? 255 : 220,
                     i == selected ? 225 : 220,
                     i == selected ? 60 : 220, 255);
-                y += 0.036f;
+                y += 0.034f;
             }
 
             char cashInfo[160];
             std::snprintf(cashInfo, sizeof(cashInfo), "Cash: $%d | Min: $%d | Max: $%d",
                 GetCash(), kCatalog[selected].minPrice, kCatalog[selected].maxPrice);
-            DrawText2D(cashInfo, 0.345f, 0.650f, 0.27f, 150, 225, 255, 255);
-            DrawText2D("[A / ENTER] Krin | [X] Laydan", 0.345f, 0.682f, 0.27f, 205, 205, 205, 255);
+            DrawText2D(cashInfo, 0.040f, 0.835f, 0.25f, 150, 225, 255, 255);
+            DrawText2D("[A / ENTER] Krin | [X] Laydan", 0.040f, 0.868f, 0.25f, 205, 205, 205, 255);
 
             DrawCarSpecsPanel(selected);
 
@@ -1013,20 +1034,7 @@ static void ScriptMain() {
                 }
             }
         } else if (menuMode == 2) {
-            std::vector<OwnedCar> all = LoadOwnedCars();
-            std::vector<OwnedCar> parked;
-            for (const auto& oc : all) {
-                Vehicle v = GetSpawnedVeh(oc.uid);
-                if (v != 0) {
-                    Vec3 vp = GetEntityCoords(v);
-                    bool valid = (vp.x != 0.0f || vp.y != 0.0f || vp.z != 0.0f);
-                    if (valid && Dist(pPos, vp) < 80.0f) {
-                        continue;
-                    }
-                }
-                parked.push_back(oc);
-            }
-
+            std::vector<OwnedCar> parked = LoadOwnedCars();
             int ownCount = static_cast<int>(parked.size());
             if (ownCount > 0) {
                 if (selected < 0) selected = 0;
@@ -1250,15 +1258,19 @@ static void ScriptMain() {
                     DrawText2D(sellInfo, 0.325f, 0.615f, 0.27f, 120, 255, 160, 255);
                 }
                 DrawText2D("[DOWN] Sayara | [LEFT/RIGHT] Nrx", 0.325f, 0.648f, 0.26f, 205, 205, 205, 255);
-                DrawText2D("[F / A] Froshtn (1x) | [X] Laydan", 0.325f, 0.678f, 0.25f, 205, 205, 205, 255);
+                DrawText2D("[F / E / A] Froshtn (1x) | [X] Laydan", 0.325f, 0.678f, 0.25f, 205, 205, 205, 255);
 
-                if ((KeyTap('F', lastKey) || padA) && ownCount > 0) {
+                if ((KeyTap('F', lastKey) || KeyTap('E', lastKey) || KeyTap(VK_RETURN, lastKey) || padA) && ownCount > 0) {
                     OwnedCar soldCar = parked[selected];
                     std::string finalTune = soldCar.tune;
                     Vehicle liveVeh = GetSpawnedVeh(soldCar.uid);
-                    if (liveVeh != 0) {
-                        Vec3 vp = GetEntityCoords(liveVeh);
-                        if (vp.x != 0.0f || vp.y != 0.0f || vp.z != 0.0f) {
+                    Vehicle inVeh = GetVehiclePedIsIn(ped, 0);
+                    if (liveVeh == 0 && inVeh != 0) {
+                        liveVeh = inVeh;
+}
+if (liveVeh != 0) {
+Vec3 vp = GetEntityCoords(liveVeh);
+if (vp.x != 0.0f || vp.y != 0.0f || vp.z != 0.0f) {
 finalTune = CaptureVehicleTune(liveVeh);
 }
 }
@@ -1267,6 +1279,12 @@ if (liveVeh != 0) {
 ClearPreview(liveVeh);
 SetSpawnedVeh(soldCar.uid, 0);
 }
+if (inVeh != 0 && inVeh != liveVeh) {
+ClearPreview(inVeh);
+}
+ClearPreview(previewVeh);
+previewIdx = -1;
+previewTune.clear();
 std::vector listings = LoadListings();
 listings.push_back({ GenerateListingId(), acc, soldCar.catalogIdx, sellPrice, finalTune });
 SaveListings(listings);
