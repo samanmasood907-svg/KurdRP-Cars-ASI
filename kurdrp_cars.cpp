@@ -10,10 +10,196 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <type_traits>
 #include <vector>
 
-#include "main.h"
-#include "natives.h"
+using Void    = DWORD;
+using Any     = DWORD;
+using Hash    = DWORD;
+using Entity  = int;
+using Ped     = int;
+using Vehicle = int;
+
+struct alignas(8) Vector3 {
+    float x;
+    DWORD _padX;
+    float y;
+    DWORD _padY;
+    float z;
+    DWORD _padZ;
+};
+
+extern "C" {
+    __declspec(dllimport) void scriptRegister(HMODULE module, void(*LP_SCRIPT_MAIN)());
+    __declspec(dllimport) void scriptUnregister(HMODULE module);
+    __declspec(dllimport) void scriptWait(DWORD time);
+    __declspec(dllimport) void nativeInit(UINT64 hash);
+    __declspec(dllimport) void nativePush64(UINT64 val);
+    __declspec(dllimport) PUINT64 nativeCall();
+}
+
+template <typename T>
+inline void NativePush(T value) {
+    UINT64 raw = 0;
+    static_assert(sizeof(T) <= sizeof(UINT64), "Native arg too large");
+    std::memcpy(&raw, &value, sizeof(T));
+    nativePush64(raw);
+}
+
+template <typename R, typename... Args>
+inline R InvokeNative(UINT64 hash, Args... args) {
+    nativeInit(hash);
+    int expand[] = { 0, (NativePush(args), 0)... };
+    (void)expand;
+    PUINT64 res = nativeCall();
+    if constexpr (std::is_void_v<R>) {
+        return;
+    } else {
+        R out{};
+        std::memcpy(&out, res, sizeof(R));
+        return out;
+    }
+}
+
+namespace PLAYER {
+    inline Ped PLAYER_PED_ID() {
+        return InvokeNative<Ped>(0xD80958FC74E988A6ULL);
+    }
+}
+
+namespace ENTITY {
+    inline Vector3 GET_ENTITY_COORDS(Entity entity, BOOL alive) {
+        return InvokeNative<Vector3>(0x3FEF770D40960D5AULL, entity, alive);
+    }
+    inline float GET_ENTITY_HEADING(Entity entity) {
+        return InvokeNative<float>(0xE83D4F9BA2A38914ULL, entity);
+    }
+    inline Vector3 GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(Entity entity, float x, float y, float z) {
+        return InvokeNative<Vector3>(0x1899F328B0E12848ULL, entity, x, y, z);
+    }
+    inline void SET_VEHICLE_AS_NO_LONGER_NEEDED(Vehicle* vehicle) {
+        InvokeNative<void>(0x629BFA74418D6239ULL, vehicle);
+    }
+}
+
+namespace PED {
+    inline void SET_PED_INTO_VEHICLE(Ped ped, Vehicle vehicle, int seatIndex) {
+        InvokeNative<void>(0xF75B0D629E1C063DULL, ped, vehicle, seatIndex);
+    }
+}
+
+namespace VEHICLE {
+    inline Vehicle CREATE_VEHICLE(Hash modelHash, float x, float y, float z, float heading, BOOL isNetwork, BOOL netMissionEntity) {
+        return InvokeNative<Vehicle>(0xAF35D0D2583051B0ULL, modelHash, x, y, z, heading, isNetwork, netMissionEntity);
+    }
+    inline BOOL SET_VEHICLE_ON_GROUND_PROPERLY(Vehicle vehicle) {
+        return InvokeNative<BOOL>(0x49733E92263139D1ULL, vehicle);
+    }
+}
+
+namespace STREAMING {
+    inline BOOL IS_MODEL_IN_CDIMAGE(Hash model) {
+        return InvokeNative<BOOL>(0x35B9E0803292B641ULL, model);
+    }
+    inline BOOL IS_MODEL_A_VEHICLE(Hash model) {
+        return InvokeNative<BOOL>(0x19AAC8F07BFEC53EULL, model);
+    }
+    inline void REQUEST_MODEL(Hash model) {
+        InvokeNative<void>(0x963D27A58DF860ACULL, model);
+    }
+    inline BOOL HAS_MODEL_LOADED(Hash model) {
+        return InvokeNative<BOOL>(0x98A4EB5D89A0C952ULL, model);
+    }
+    inline void SET_MODEL_AS_NO_LONGER_NEEDED(Hash model) {
+        InvokeNative<void>(0xE532F5D78798DAABULL, model);
+    }
+}
+
+namespace GAMEPLAY {
+    inline Hash GET_HASH_KEY(char* string) {
+        return InvokeNative<Hash>(0xD24D37CC275948CCULL, string);
+    }
+}
+
+namespace STATS {
+    inline BOOL STAT_GET_INT(Hash statHash, int* outValue, int p2) {
+        return InvokeNative<BOOL>(0x767FBC2AC802EF3DULL, statHash, outValue, p2);
+    }
+    inline BOOL STAT_SET_INT(Hash statHash, int value, BOOL save) {
+        return InvokeNative<BOOL>(0xB3271D7AB655B441ULL, statHash, value, save);
+    }
+}
+
+namespace NETWORK {
+    inline BOOL NETWORK_IS_SESSION_STARTED() {
+        return InvokeNative<BOOL>(0x9DE624D2FC4B603FULL);
+    }
+}
+
+namespace GRAPHICS {
+    inline void DRAW_MARKER(int type, float posX, float posY, float posZ, float dirX, float dirY, float dirZ,
+                            float rotX, float rotY, float rotZ, float scaleX, float scaleY, float scaleZ,
+                            int red, int green, int blue, int alpha, BOOL bobUpAndDown, BOOL faceCamera,
+                            int p19, BOOL rotate, char* textureDict, char* textureName, BOOL drawOnEnts) {
+        InvokeNative<void>(0x28477EC23D892089ULL, type, posX, posY, posZ, dirX, dirY, dirZ,
+                           rotX, rotY, rotZ, scaleX, scaleY, scaleZ,
+                           red, green, blue, alpha, bobUpAndDown, faceCamera,
+                           p19, rotate, textureDict, textureName, drawOnEnts);
+    }
+    inline void DRAW_RECT(float x, float y, float width, float height, int r, int g, int b, int a) {
+        InvokeNative<void>(0x3A618A217E5154F0ULL, x, y, width, height, r, g, b, a);
+    }
+    inline void REQUEST_STREAMED_TEXTURE_DICT(char* textureDict, BOOL p1) {
+        InvokeNative<void>(0xDFA2EF8E04127DD5ULL, textureDict, p1);
+    }
+    inline BOOL HAS_STREAMED_TEXTURE_DICT_LOADED(char* textureDict) {
+        return InvokeNative<BOOL>(0x0145F696AAAAD2E4ULL, textureDict);
+    }
+    inline void DRAW_SPRITE(char* textureDict, char* textureName, float screenX, float screenY,
+                            float width, float height, float heading, int red, int green, int blue, int alpha) {
+        InvokeNative<void>(0xE7FFAE5EBF23D890ULL, textureDict, textureName, screenX, screenY,
+                           width, height, heading, red, green, blue, alpha);
+    }
+}
+
+namespace UI {
+    inline void _SET_NOTIFICATION_TEXT_ENTRY(char* type) {
+        InvokeNative<void>(0x202709F4C58A0424ULL, type);
+    }
+    inline void ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME(char* text) {
+        InvokeNative<void>(0x6C188BE134E074AAULL, text);
+    }
+    inline int _DRAW_NOTIFICATION(BOOL blink, BOOL p1) {
+        return InvokeNative<int>(0x2ED7843F8F801023ULL, blink, p1);
+    }
+    inline void BEGIN_TEXT_COMMAND_DISPLAY_HELP(char* inputType) {
+        InvokeNative<void>(0x8509B634FBE7DA11ULL, inputType);
+    }
+    inline void END_TEXT_COMMAND_DISPLAY_HELP(int p0, BOOL loop, BOOL beep, int shape) {
+        InvokeNative<void>(0x238FFE5C7B0498A6ULL, p0, loop, beep, shape);
+    }
+    inline void SET_TEXT_FONT(int fontType) {
+        InvokeNative<void>(0x66E0276CC5F6B9DAULL, fontType);
+    }
+    inline void SET_TEXT_PROPORTIONAL(int p0) {
+        InvokeNative<void>(0x038C1F517D7FDCF8ULL, p0);
+    }
+    inline void SET_TEXT_SCALE(float scale, float size) {
+        InvokeNative<void>(0x07C837F9A01C34C9ULL, scale, size);
+    }
+    inline void SET_TEXT_COLOUR(int red, int green, int blue, int alpha) {
+        InvokeNative<void>(0xBE6B23FFA53FB442ULL, red, green, blue, alpha);
+    }
+    inline void SET_TEXT_OUTLINE() {
+        InvokeNative<void>(0x2513DFB0FB8400FEULL);
+    }
+    inline void BEGIN_TEXT_COMMAND_DISPLAY_TEXT(char* text) {
+        InvokeNative<void>(0x25FBB336DF1804CBULL, text);
+    }
+    inline void END_TEXT_COMMAND_DISPLAY_TEXT(float x, float y) {
+        InvokeNative<void>(0xCD015E5BB0D96A57ULL, x, y);
+    }
+}
 
 namespace {
 
